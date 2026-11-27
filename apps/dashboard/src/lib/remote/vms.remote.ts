@@ -47,3 +47,8 @@ export const resizeVm = command(
 	type({ vmId: 'string', vmTypeId: 'string' }),
 	({ vmId, vmTypeId }) => backend((me) => me.vm(vmId).resize({ vmTypeId }))
 );
+
+export const transferVm = command(
+	type({ vmId: 'string', targetProjectId: 'string' }),
+	({ vmId, targetProjectId }) => backend((me) => me.vm(vmId).transfer({ targetProjectId }))
+);

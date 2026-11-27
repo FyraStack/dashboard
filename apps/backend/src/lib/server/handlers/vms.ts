@@ -9,9 +9,15 @@ import { findLiveVm } from '#lib/server/backends/proxmox/index.js';
 import { VmResizeError } from '#lib/server/backends/types.js';
 import { runInBackground } from '#lib/server/background.js';
 import { isBillingConfigured } from '#lib/server/billing/autumn.js';
+import { ensureProjectServerEntity } from '#lib/server/billing/entities.js';
+import {
+	finalizeMeterTransfer,
+	prepareMeterTransfer,
+	transferResourceMeterInTx
+} from '#lib/server/billing/metering.js';
 import { requireProjectBillingActive } from '#lib/server/billing/state.js';
 import type { Database } from '#lib/server/db/index.js';
-import { ipamAllocations, vms, vmTypes } from '#lib/server/db/schema.js';
+import { ipamAllocations, vms, vmTypes, volumes } from '#lib/server/db/schema.js';
 import { error } from '#lib/server/http.js';
 import { withIdempotency } from '#lib/server/idempotency.js';
 import { instrument, timingLog } from '#lib/server/observability.js';
@@ -581,4 +587,118 @@ export async function resizeVm(params: ResizeVmInput) {
 	);
 
 	return { id: row.id, vmTypeId: target.id };
+}
+
+export interface TransferVmInput {
+	targetProjectId: string;
+	vmId: string;
+}
+
+export async function transferVm(params: TransferVmInput) {
+	const { db, user } = requireUser();
+	const row = await requireAccessibleVm(db, user, params.vmId, 'admin');
+	assertMutable(row);
+	await requireProjectAccess(db, user.id, params.targetProjectId, 'admin');
+
+	if (row.ownerProjectId === params.targetProjectId) {
+		error(400, 'Server is already in that project');
+	}
+
+	const [existingVolume] = await db
+		.select({ id: volumes.id })
+		.from(volumes)
+		.where(eq(volumes.associatedVmId, row.id))
+		.limit(1);
+	if (existingVolume) {
+		error(409, 'Detach attached volumes before transferring this server');
+	}
+
+	const { billingExempt: targetBillingExempt } = await requireProjectBillingActive(
+		params.targetProjectId,
+		'The destination project does not have active billing.'
+	);
+
+	if (!targetBillingExempt) {
+		await ensureProjectServerEntity({
+			projectId: params.targetProjectId,
+			serverId: row.id,
+			name: row.name
+		});
+	}
+
+	const settlementContext = await prepareMeterTransfer('vm', row.id);
+	const now = Date.now();
+
+	const { proxmoxId, settledEvents, sourceProjectId } = await db.transaction(async (tx) => {
+		const [lockedVm] = await tx.select().from(vms).where(eq(vms.id, row.id)).for('update');
+		if (!lockedVm) {
+			error(404, `VM "${params.vmId}" not found`);
+		}
+		assertMutable(lockedVm);
+		if (lockedVm.ownerProjectId !== row.ownerProjectId) {
+			error(409, 'Server project changed while transferring; please try again');
+		}
+
+		const [attachedVolume] = await tx
+			.select({ id: volumes.id })
+			.from(volumes)
+			.where(eq(volumes.associatedVmId, lockedVm.id))
+			.limit(1);
+		if (attachedVolume) {
+			error(409, 'Detach attached volumes before transferring this server');
+		}
+
+		const [vmType] = await tx
+			.select({ autumnFeatureId: vmTypes.autumnFeatureId })
+			.from(vmTypes)
+			.where(eq(vmTypes.id, lockedVm.vmTypeId))
+			.limit(1);
+
+		const settled = await transferResourceMeterInTx(tx, {
+			resourceType: 'vm',
+			resourceId: lockedVm.id,
+			sourceProjectId: lockedVm.ownerProjectId,
+			targetProjectId: params.targetProjectId,
+			featureId: vmType?.autumnFeatureId ?? null,
+			now,
+			settlementContext
+		});
+
+		await tx
+			.update(vms)
+			.set({ ownerProjectId: params.targetProjectId })
+			.where(eq(vms.id, lockedVm.id));
+
+		return {
+			proxmoxId: lockedVm.proxmoxId,
+			settledEvents: settled,
+			sourceProjectId: lockedVm.ownerProjectId
+		};
+	});
+
+	await finalizeMeterTransfer({
+		resourceType: 'vm',
+		resourceId: row.id,
+		settledEvents,
+		sourceProjectId
+	});
+
+	if (proxmoxId !== null) {
+		runInBackground(
+			proxmox().updateVmProjectTag(row.id, params.targetProjectId, proxmoxId),
+			`update proxmox project tag for vm ${row.id}`
+		);
+	}
+
+	captureServerEvent(
+		'vm_transferred',
+		{
+			vm_id: row.id,
+			from_project_id: sourceProjectId,
+			to_project_id: params.targetProjectId
+		},
+		{ projectId: params.targetProjectId }
+	);
+
+	return { id: row.id, projectId: params.targetProjectId };
 }

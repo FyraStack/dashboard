@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
 import type { VmLifecycleStatus } from 'stack-shared/vm-status';
 import { organization } from '#lib/server/db/auth.schema.js';
-import { initDrizzle } from '#lib/server/db/index.js';
+import { type Database, initDrizzle } from '#lib/server/db/index.js';
 import { billingMeters, billingUsageEvents, vms, vmTypes } from '#lib/server/db/schema.js';
 import { errorMessage } from '#lib/server/errors.js';
 import { autumnStatus, createAutumnClient, isBillingConfigured } from './autumn.ts';
@@ -15,7 +15,7 @@ import {
 	sliceCapUsage
 } from './caps.ts';
 import { ensureProjectCustomer } from './customers.ts';
-import { ensureServerEntity } from './entities.ts';
+import { deleteProjectServerEntity, ensureServerEntity } from './entities.ts';
 import { isProjectBillingExempt } from './exemption.ts';
 import { lookupProjectBillingPeriod, type ProjectBillingPeriodLookup } from './period.ts';
 import {
@@ -159,7 +159,8 @@ function recordMeterUsage(
 		capHours,
 		periodAt,
 		createdAt: now,
-		windowEnd: (locked) => (now <= locked.lastMeteredAt ? null : now),
+		windowEnd: (locked) =>
+			locked.projectId !== meter.projectId || now <= locked.lastMeteredAt ? null : now,
 		meterUpdate: (state) => ({ lastMeteredAt: now, ...capStateColumns(state) })
 	});
 }
@@ -352,18 +353,209 @@ async function vmMeterIsUnbillable(meter: Pick<BillingMeter, 'resourceId'>) {
 
 export async function hasUnsyncedUsageEvents(
 	resourceType: BillingResourceType,
-	resourceId: string
+	resourceId: string,
+	projectId?: string
 ) {
 	const db = initDrizzle();
 	const pending = await db.query.billingUsageEvents.findFirst({
 		where: and(
 			eq(billingUsageEvents.resourceType, resourceType),
 			eq(billingUsageEvents.resourceId, resourceId),
+			...(projectId ? [eq(billingUsageEvents.projectId, projectId)] : []),
 			inArray(billingUsageEvents.syncStatus, ['pending', 'failed'])
 		),
 		columns: { id: true }
 	});
 	return pending !== undefined;
+}
+
+export interface MeterTransferContext {
+	billable: boolean;
+	capHours: number;
+	periodAt: (at: number) => CapPeriod;
+	sourceProjectId: string;
+}
+
+export async function prepareMeterTransfer(
+	resourceType: BillingResourceType,
+	resourceId: string
+): Promise<MeterTransferContext | null> {
+	const db = initDrizzle();
+	const meter = await db.query.billingMeters.findFirst({
+		where: and(
+			eq(billingMeters.resourceType, resourceType),
+			eq(billingMeters.resourceId, resourceId),
+			eq(billingMeters.active, true)
+		)
+	});
+
+	if (!meter) {
+		return null;
+	}
+
+	const context = await meterCapContext(meter);
+	return {
+		sourceProjectId: meter.projectId,
+		...context
+	};
+}
+
+type DatabaseTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+export async function transferResourceMeterInTx(
+	tx: DatabaseTransaction,
+	input: {
+		featureId: string | null;
+		now: number;
+		resourceId: string;
+		resourceType: BillingResourceType;
+		settlementContext: MeterTransferContext | null;
+		sourceProjectId: string | null;
+		targetProjectId: string;
+	}
+): Promise<BillingUsageEvent[]> {
+	const [locked] = await tx
+		.select()
+		.from(billingMeters)
+		.where(
+			and(
+				eq(billingMeters.resourceType, input.resourceType),
+				eq(billingMeters.resourceId, input.resourceId)
+			)
+		)
+		.for('update');
+
+	if (!locked) {
+		if (!input.featureId) {
+			return [];
+		}
+
+		await tx
+			.insert(billingMeters)
+			.values({
+				projectId: input.targetProjectId,
+				resourceType: input.resourceType,
+				resourceId: input.resourceId,
+				featureId: input.featureId,
+				units: '1',
+				lastMeteredAt: input.now,
+				createdAt: input.now
+			})
+			.onConflictDoNothing({ target: [billingMeters.resourceType, billingMeters.resourceId] });
+		return [];
+	}
+
+	if (!locked.active) {
+		if (!input.featureId) {
+			return [];
+		}
+
+		await tx
+			.update(billingMeters)
+			.set({
+				projectId: input.targetProjectId,
+				featureId: input.featureId,
+				units: '1',
+				lastMeteredAt: input.now,
+				capPeriodStart: null,
+				capPeriodEnd: null,
+				hoursThisPeriod: '0',
+				active: true,
+				endedAt: null
+			})
+			.where(eq(billingMeters.id, locked.id));
+		return [];
+	}
+
+	const transferAt = Math.max(input.now, locked.lastMeteredAt);
+	let settledEvents: BillingUsageEvent[] = [];
+
+	if (
+		input.sourceProjectId !== null &&
+		locked.projectId === input.sourceProjectId &&
+		input.settlementContext !== null &&
+		input.settlementContext.sourceProjectId === input.sourceProjectId
+	) {
+		const { segments } = sliceCapUsage({
+			from: clampedMeteringStart(locked, transferAt),
+			to: transferAt,
+			capHours: input.settlementContext.capHours,
+			state: locked,
+			periodAt: input.settlementContext.periodAt
+		});
+
+		const values = input.settlementContext.billable
+			? segments
+					.map((segment) => segmentEventValues(locked, segment, input.now))
+					.filter((value) => value !== null)
+			: [];
+
+		if (values.length > 0) {
+			settledEvents = await tx
+				.insert(billingUsageEvents)
+				.values(values)
+				.onConflictDoNothing({ target: billingUsageEvents.idempotencyKey })
+				.returning();
+		}
+	}
+
+	await tx
+		.update(billingMeters)
+		.set({
+			projectId: input.targetProjectId,
+			...(input.featureId ? { featureId: input.featureId } : {}),
+			lastMeteredAt: transferAt,
+			capPeriodStart: null,
+			capPeriodEnd: null,
+			hoursThisPeriod: '0'
+		})
+		.where(eq(billingMeters.id, locked.id));
+
+	return settledEvents;
+}
+
+export async function finalizeMeterTransfer(input: {
+	resourceId: string;
+	resourceType: BillingResourceType;
+	settledEvents: BillingUsageEvent[];
+	sourceProjectId: string | null;
+}) {
+	for (const event of input.settledEvents) {
+		try {
+			// biome-ignore lint/performance/noAwaitInLoops: usage events are pushed to Autumn in creation order, one at a time
+			await syncUsageEvents([event]);
+		} catch (err) {
+			console.warn(
+				`Failed to sync pre-transfer usage event ${event.id} for ${input.resourceType} ${input.resourceId}`,
+				err
+			);
+		}
+	}
+
+	if (!(input.sourceProjectId && input.resourceType === 'vm')) {
+		return;
+	}
+
+	const unsynced = await hasUnsyncedUsageEvents(
+		input.resourceType,
+		input.resourceId,
+		input.sourceProjectId
+	).catch((err) => {
+		console.warn(
+			`Failed to check unsynced usage events for VM ${input.resourceId} on project ${input.sourceProjectId}`,
+			err
+		);
+		return true;
+	});
+
+	if (!unsynced) {
+		await deleteProjectServerEntity(input.sourceProjectId, input.resourceId).catch((err) => {
+			console.warn(
+				`Failed to delete Autumn entity for transferred VM ${input.resourceId} from project ${input.sourceProjectId}`,
+				err
+			);
+		});
+	}
 }
 
 function logUnbillableProject(projectId: string) {
@@ -438,7 +630,8 @@ async function rotateMeterFeature(
 		capHours,
 		periodAt,
 		createdAt: closeAt,
-		windowEnd: (locked) => (locked.featureId === meter.featureId ? closeAt : null),
+		windowEnd: (locked) =>
+			locked.projectId === meter.projectId && locked.featureId === meter.featureId ? closeAt : null,
 		meterUpdate: () => ({
 			featureId: nextFeatureId,
 			lastMeteredAt: closeAt,

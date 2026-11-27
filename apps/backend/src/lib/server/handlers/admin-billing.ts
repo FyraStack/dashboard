@@ -61,6 +61,7 @@ async function computeVmUsage(
 			and(
 				eq(billingUsageEvents.resourceType, 'vm'),
 				eq(billingUsageEvents.resourceId, vmId),
+				...(vm.projectId ? [eq(billingUsageEvents.projectId, vm.projectId)] : []),
 				gt(billingUsageEvents.periodEnd, periodStart),
 				lte(billingUsageEvents.periodEnd, periodEnd)
 			)
@@ -154,6 +155,7 @@ export async function reverseVmBillingUsage(params: ReverseVmBillingUsageInput) 
 		where: and(
 			eq(billingMeters.resourceType, 'vm'),
 			eq(billingMeters.resourceId, params.vmId),
+			eq(billingMeters.projectId, usage.projectId),
 			eq(billingMeters.active, true)
 		)
 	});

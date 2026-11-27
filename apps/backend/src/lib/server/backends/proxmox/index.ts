@@ -44,6 +44,7 @@ interface ResolvedVm {
 }
 
 const STABLE_ID_TAG_PREFIX = 'vmid-';
+const PROJECT_ID_TAG_PREFIX = 'projectid-';
 
 function haResourceId(vmid: number) {
 	return `vm:${vmid}`;
@@ -60,6 +61,15 @@ export function findLiveVm(liveVms: VmInfo[], row: { id: string }): VmInfo | nul
 
 function stableIdTag(id: string) {
 	return `${STABLE_ID_TAG_PREFIX}${toStableId(id)}`;
+}
+
+function replaceProjectIdTag(tags: string | undefined, projectId: string): string {
+	const kept = (tags ?? '')
+		.split(TAG_SEPARATORS)
+		.map((entry) => entry.trim())
+		.filter((entry) => entry.length > 0 && !entry.toLowerCase().startsWith(PROJECT_ID_TAG_PREFIX));
+	kept.push(`${PROJECT_ID_TAG_PREFIX}${projectId}`);
+	return kept.join(';');
 }
 
 function stableIdFromTags(tags: string | undefined): string | undefined {
@@ -984,6 +994,17 @@ export class ProxmoxBackend {
 		const upid = await this.client.updateQemuConfigAsync(node, vmid, { name: hostname });
 		await this.client.waitForTask(node, upid);
 		await this.client.regenerateCloudInit(node, vmid);
+	}
+
+	async updateVmProjectTag(id: string, projectId: string, proxmoxId?: number): Promise<void> {
+		clearProxmoxReadCaches();
+		const { node, vmid } = await this.resolveVerified(id, proxmoxId);
+		const currentConfig = await this.client.getQemuConfig(node, vmid);
+		const existingTags = typeof currentConfig.tags === 'string' ? currentConfig.tags : undefined;
+		await this.client.updateQemuConfig(node, vmid, {
+			tags: replaceProjectIdTag(existingTags, projectId)
+		});
+		clearProxmoxReadCaches();
 	}
 
 	async deleteVm(id: string, proxmoxId?: number): Promise<void> {

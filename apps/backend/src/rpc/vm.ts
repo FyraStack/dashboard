@@ -14,7 +14,9 @@ import {
 	type RenameVmInput,
 	type ResizeVmInput,
 	renameVm,
-	resizeVm
+	resizeVm,
+	type TransferVmInput,
+	transferVm
 } from '#lib/server/handlers/vms.js';
 import { inScope } from '#lib/server/scope.js';
 
@@ -62,6 +64,10 @@ export class Vm extends RpcTarget {
 
 	resize(input: Omit<ResizeVmInput, 'vmId'>) {
 		return inScope(this.#scope, () => resizeVm({ ...input, vmId: this.#id }));
+	}
+
+	transfer(input: Omit<TransferVmInput, 'vmId'>) {
+		return inScope(this.#scope, () => transferVm({ ...input, vmId: this.#id }));
 	}
 
 	networking() {

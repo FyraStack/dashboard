@@ -97,12 +97,15 @@ export async function getProjectBillingStatus(
 	return status;
 }
 
-export async function requireProjectBillingActive(projectId: string) {
+export async function requireProjectBillingActive(
+	projectId: string,
+	inactiveMessage = 'This project does not have active billing.'
+) {
 	const billingExempt = await isProjectBillingExempt(projectId);
 	if (
 		!(billingExempt || isBillingUsable(await getProjectBillingStatus(projectId, { live: true })))
 	) {
-		error(402, 'This project does not have active billing.');
+		error(402, inactiveMessage);
 	}
 
 	return { billingExempt };

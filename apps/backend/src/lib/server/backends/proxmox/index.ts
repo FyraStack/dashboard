@@ -10,6 +10,7 @@ import type {
 	BackendImage,
 	BackendImageImportParams,
 	BackendImageImportTarget,
+	LeakedDisks,
 	VmConfigureParams,
 	VmCreateParams,
 	VmCreateResult,
@@ -986,14 +987,14 @@ export class ProxmoxBackend {
 		await this.client.regenerateCloudInit(node, vmid);
 	}
 
-	async deleteVm(id: string, proxmoxId?: number): Promise<void> {
+	async deleteVm(id: string, proxmoxId?: number): Promise<LeakedDisks | null> {
 		clearProxmoxReadCaches();
 		let resolved: ResolvedVm;
 		try {
 			resolved = await this.resolveVerified(id, proxmoxId);
 		} catch (err) {
 			if (err instanceof VmNotFoundError) {
-				return;
+				return null;
 			}
 			throw err;
 		}
@@ -1005,26 +1006,24 @@ export class ProxmoxBackend {
 			await this.ensureVmStopped(node, vmid);
 		} catch (err) {
 			if (err instanceof HTTPError && err.response.status === 404) {
-				return;
+				return null;
 			}
 			throw err;
 		}
 
-		await this.destroyVmAndWait(node, vmid);
+		return await this.destroyVmAndWait(node, vmid);
 	}
 
-	private async destroyVmAndWait(node: string, vmid: number): Promise<void> {
+	private async destroyVmAndWait(node: string, vmid: number): Promise<LeakedDisks | null> {
 		// Ceph RBD can still hold watchers on a just-stopped VM's images, and destroying immediately can end with "image still has watchers" warnings.
 		await new Promise((r) => setTimeout(r, 3000));
 		const upid = await this.destroyVm(node, vmid);
 		if (!upid) {
-			return;
+			return null;
 		}
 		const status = await this.client.waitForTask(node, upid);
-		const leaked = await this.leakedDisksAfterDestroy(node, upid, status.exitstatus);
-		if (leaked.length > 0) {
-			await this.retryLeakedDiskRemoval(node, vmid, leaked);
-		}
+		const disks = await this.leakedDisksAfterDestroy(node, upid, status.exitstatus);
+		return disks.length > 0 ? { node, disks } : null;
 	}
 
 	private async leakedDisksAfterDestroy(
@@ -1036,38 +1035,31 @@ export class ProxmoxBackend {
 			return [];
 		}
 		const lines = await this.client.getTaskLog(node, upid);
-		return lines
+		const disks = lines
 			.map((l) => l.t)
 			.filter((t) => t.includes('image still has watchers'))
 			.map((t) => t.match(RBD_RM_IMAGE)?.[1])
 			.filter((name): name is string => !!name);
+		return [...new Set(disks)];
 	}
 
-	private async retryLeakedDiskRemoval(node: string, vmid: number, disks: string[]): Promise<void> {
+	async removeLeakedDisks({ node, disks }: LeakedDisks): Promise<string[]> {
 		const storage = VM_DISK_STORAGE;
-		let remaining = disks;
-		for (let attempt = 1; remaining.length > 0 && attempt <= 3; attempt += 1) {
-			// Ceph RBD refuses `rbd rm` while "image still has watchers" and only succeeds once the stale watcher expires, so wait longer each round.
-			// biome-ignore lint/performance/noAwaitInLoops: backoff delay between retry rounds is intentionally sequential
-			await new Promise((r) => setTimeout(r, 5000 * attempt));
-			const stillLeaked: string[] = [];
-			for (const disk of remaining) {
-				try {
-					// biome-ignore lint/performance/noAwaitInLoops: Proxmox storage deletes on a node are serialized, so volumes are removed one at a time
-					const upid = await this.client.deleteStorageVolume(node, storage, `${storage}:${disk}`);
-					await this.client.waitForTask(node, upid);
-				} catch (err) {
-					if (err instanceof HTTPError && err.response.status === 404) {
-						continue;
-					}
-					stillLeaked.push(disk);
+		const remaining: string[] = [];
+		for (const disk of disks) {
+			try {
+				// biome-ignore lint/performance/noAwaitInLoops: Proxmox storage deletes on a node are serialized, so volumes are removed one at a time
+				const upid = await this.client.deleteStorageVolume(node, storage, `${storage}:${disk}`);
+				await this.client.waitForTask(node, upid);
+			} catch (err) {
+				if (err instanceof HTTPError && err.response.status === 404) {
+					continue;
 				}
+				console.warn(`Failed to remove leaked disk ${disk} on ${node}`, err);
+				remaining.push(disk);
 			}
-			remaining = stillLeaked;
 		}
-		if (remaining.length > 0) {
-			console.error(`VM ${vmid} on ${node} destroyed but left undeletable disks`, remaining);
-		}
+		return remaining;
 	}
 
 	private async ensureVmStopped(node: string, vmid: number): Promise<void> {

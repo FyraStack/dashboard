@@ -1,6 +1,12 @@
-import { env, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
+import {
+	env,
+	WorkflowEntrypoint,
+	type WorkflowEvent,
+	type WorkflowSleepDuration,
+	type WorkflowStep
+} from 'cloudflare:workers';
 import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm';
-import { proxmox } from '#lib/server/backends/index.js';
+import { type LeakedDisks, proxmox } from '#lib/server/backends/index.js';
 import { deleteProjectServerEntity } from '#lib/server/billing/entities.js';
 import { hasUnsyncedUsageEvents, meterResourceThrough } from '#lib/server/billing/metering.js';
 import { type Database, initDrizzle } from '#lib/server/db/index.js';
@@ -110,14 +116,41 @@ async function releaseDeletedVmResources(row: DeletableVm): Promise<void> {
 	console.log(`VM ${row.id} deletion completed`);
 }
 
+const LEAKED_DISK_RETRY_DELAYS: WorkflowSleepDuration[] = [
+	'1 minute',
+	'2 minutes',
+	'5 minutes',
+	'10 minutes',
+	'30 minutes',
+	'1 hour'
+];
+
+async function retryLeakedDiskRemoval(
+	step: WorkflowStep,
+	leaked: LeakedDisks,
+	attempt = 0
+): Promise<string[]> {
+	const delay = LEAKED_DISK_RETRY_DELAYS[attempt];
+	if (leaked.disks.length === 0 || delay === undefined) {
+		return leaked.disks;
+	}
+	const round = attempt + 1;
+	await step.sleep(`wait for rbd watchers to clear ${round}`, delay);
+	const remaining = await step.do(`remove leaked disks ${round}`, { timeout: '15 minutes' }, () =>
+		inSystemScope(() => proxmox().removeLeakedDisks(leaked))
+	);
+	return retryLeakedDiskRemoval(step, { node: leaked.node, disks: remaining }, round);
+}
+
 export class VmDeletionWorkflow extends WorkflowEntrypoint<Env, DeletableVm> {
 	async run(event: WorkflowEvent<DeletableVm>, step: WorkflowStep) {
 		const row = event.payload;
 
 		await step.do('stop provisioning', () => stopProvisioning(row.id));
 
+		let leaked: LeakedDisks | null;
 		try {
-			await step.do(
+			leaked = await step.do(
 				'deprovision backend vm',
 				{
 					retries: { limit: 5, delay: '30 seconds', backoff: 'exponential' },
@@ -136,5 +169,16 @@ export class VmDeletionWorkflow extends WorkflowEntrypoint<Env, DeletableVm> {
 		await step.do('release vm resources', () =>
 			inSystemScope(() => releaseDeletedVmResources(row))
 		);
+
+		if (!leaked) {
+			return;
+		}
+		const undeletable = await retryLeakedDiskRemoval(step, leaked);
+		if (undeletable.length > 0) {
+			console.error(
+				`VM ${row.id} on ${leaked.node} destroyed but left undeletable disks`,
+				undeletable
+			);
+		}
 	}
 }

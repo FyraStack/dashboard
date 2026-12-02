@@ -141,7 +141,15 @@ async function cleanUpFailedProvision(
 		console.warn(`Failed to ${step} for VM ${vmId} after provisioning error`, cleanupErr);
 	};
 	if (proxmoxId !== null) {
-		await proxmox().deleteVm(vmId, proxmoxId).catch(logFailure('clean up Proxmox VM'));
+		const leaked = await proxmox()
+			.deleteVm(vmId, proxmoxId)
+			.catch(logFailure('clean up Proxmox VM'));
+		if (leaked) {
+			console.error(
+				`Proxmox VM for ${vmId} left undeletable disks after provisioning error`,
+				leaked
+			);
+		}
 	}
 	await releaseVmNetworking(db, vmId).catch(logFailure('release networking'));
 	await deleteProjectServerEntity(projectId, vmId).catch(logFailure('delete billing entity'));

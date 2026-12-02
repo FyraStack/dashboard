@@ -105,6 +105,11 @@ export interface VmLookupOptions {
 	proxmoxNode?: string;
 }
 
+export interface LeakedDisks {
+	disks: string[];
+	node: string;
+}
+
 export interface VmResizeParams {
 	cores: number;
 	diskGb: number;

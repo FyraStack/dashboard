@@ -3,7 +3,7 @@ import { createVpcFetch } from '#lib/server/vpc.js';
 import { ProxmoxClient } from './proxmox/client.ts';
 import { ProxmoxBackend } from './proxmox/index.ts';
 
-export type { VmCreateParams, VmInfo, VmPowerAction } from './types.ts';
+export type { LeakedDisks, VmCreateParams, VmInfo, VmPowerAction } from './types.ts';
 
 let cached: ProxmoxBackend | null = null;
 

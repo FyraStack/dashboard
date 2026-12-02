@@ -5,9 +5,10 @@ import {
 	withSentry
 } from '@sentry/cloudflare';
 import { authBasePath } from 'stack-shared/auth';
-import { isSerialConsolePath, isSupportAttachmentPath } from 'stack-shared/routes';
+import { ipv6RoutesPath, isSerialConsolePath, isSupportAttachmentPath } from 'stack-shared/routes';
 import { initAuth } from '#lib/server/auth.js';
 import { proxmox } from '#lib/server/backends/index.js';
+import { handleIpv6RoutesRequest } from '#lib/server/ipv6-routes.js';
 import { runBilling, runMaintenance } from '#lib/server/jobs.js';
 import { inScope, inSystemScope } from '#lib/server/scope.js';
 import { rememberSentryClient, sentryOptions } from '#lib/server/sentry.js';
@@ -69,6 +70,9 @@ class Api extends WorkerEntrypoint<Env> {
 		}
 		if (isSupportAttachmentPath(pathname)) {
 			return handleSupportAttachmentRequest(request);
+		}
+		if (pathname === ipv6RoutesPath) {
+			return handleIpv6RoutesRequest(request);
 		}
 		if (!isAuthPath(pathname)) {
 			return new Response('Not found', { status: 404 });

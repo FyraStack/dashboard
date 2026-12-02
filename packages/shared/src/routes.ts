@@ -36,3 +36,5 @@ export function serialConsolePath(vmId: string) {
 export function isSerialConsolePath(pathname: string) {
 	return pathname.startsWith(`${serialConsoleBasePath}/`);
 }
+
+export const ipv6RoutesPath = '/api/ipv6-routes';

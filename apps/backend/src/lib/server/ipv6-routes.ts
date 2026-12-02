@@ -22,26 +22,7 @@ async function hasValidSecret(request: Request) {
 		sha256(secret),
 		sha256(authorization.slice(BEARER_PREFIX.length))
 	]);
-	return digestsMatch(new Uint8Array(expected), new Uint8Array(provided));
-}
-
-function digestsMatch(expected: Uint8Array, provided: Uint8Array) {
-	let difference = 0;
-	for (const [index, byte] of expected.entries()) {
-		// biome-ignore lint/suspicious/noBitwiseOperators: constant-time digest comparison must not short-circuit
-		difference |= byte ^ (provided[index] ?? 0);
-	}
-	return difference === 0;
-}
-
-function groupByVm<T extends { associatedVmId: string }>(allocations: T[]) {
-	const byVm = new Map<string, T[]>();
-	for (const allocation of allocations) {
-		const group = byVm.get(allocation.associatedVmId) ?? [];
-		group.push(allocation);
-		byVm.set(allocation.associatedVmId, group);
-	}
-	return byVm.values();
+	return crypto.subtle.timingSafeEqual(expected, provided);
 }
 
 async function listIpv6Routes() {
@@ -55,15 +36,15 @@ async function listIpv6Routes() {
 		.from(ipamAllocations)
 		.where(eq(ipamAllocations.family, 'ipv6'));
 
-	const routes: Record<string, { via: string }> = {};
-	for (const vmAllocations of groupByVm(allocations)) {
-		const prefix = findIpv6PrefixAllocation(vmAllocations)?.prefix;
-		const transit = findIpv6TransitAllocation(vmAllocations)?.address;
-		if (prefix && transit) {
-			routes[prefix] = { via: `${transit}/128` };
-		}
-	}
-	return routes;
+	const allocationsByVm = Map.groupBy(allocations, (allocation) => allocation.associatedVmId);
+
+	return Object.fromEntries(
+		[...allocationsByVm.values()].flatMap((vmAllocations) => {
+			const prefix = findIpv6PrefixAllocation(vmAllocations)?.prefix;
+			const transit = findIpv6TransitAllocation(vmAllocations)?.address;
+			return prefix && transit ? [[prefix, { via: `${transit}/128` }]] : [];
+		})
+	);
 }
 
 export async function handleIpv6RoutesRequest(request: Request) {

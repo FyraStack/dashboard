@@ -4,6 +4,7 @@ import { type RequestEvent, redirect } from '@sveltejs/kit';
 import { type Handle, type HandleServerError, sequence } from '@sveltejs/kit/hooks';
 import { authBasePath, passwordResetTokenCookie, sessionCookieNames } from 'stack-shared/auth';
 import {
+	ipv6RoutesPath,
 	isSerialConsolePath,
 	isSupportAttachmentPath,
 	resetPasswordPath
@@ -126,7 +127,11 @@ const handleBackendRelease: Handle = async ({ event, resolve }) => {
 
 const handleBackendRoutes: Handle = ({ event, resolve }) => {
 	const { pathname } = event.url;
-	if (isSerialConsolePath(pathname) || isSupportAttachmentPath(pathname)) {
+	if (
+		isSerialConsolePath(pathname) ||
+		isSupportAttachmentPath(pathname) ||
+		pathname === ipv6RoutesPath
+	) {
 		return env.BACKEND.fetch(event.request);
 	}
 	return resolve(event);

@@ -7,6 +7,13 @@ import type { AppSession, AppUser } from 'stack-backend/types';
 import type { FeatureFlags } from 'stack-shared/feature-flags';
 
 declare global {
+	interface SubtleCrypto {
+		timingSafeEqual: (
+			a: ArrayBuffer | ArrayBufferView,
+			b: ArrayBuffer | ArrayBufferView
+		) => boolean;
+	}
+
 	namespace App {
 		interface Locals {
 			activeProjectId?: string | null;

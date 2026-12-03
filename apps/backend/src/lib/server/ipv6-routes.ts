@@ -42,7 +42,7 @@ async function listIpv6Routes() {
 		[...allocationsByVm.values()].flatMap((vmAllocations) => {
 			const prefix = findIpv6PrefixAllocation(vmAllocations)?.prefix;
 			const transit = findIpv6TransitAllocation(vmAllocations)?.address;
-			return prefix && transit ? [[prefix, { via: `${transit}/128` }]] : [];
+			return prefix && transit ? [[prefix, { via: transit }]] : [];
 		})
 	);
 }

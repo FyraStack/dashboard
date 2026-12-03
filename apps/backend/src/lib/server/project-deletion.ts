@@ -16,6 +16,7 @@ import {
 	vms,
 	volumes
 } from '#lib/server/db/schema.js';
+import { adminProjectLink, announceDiscordEvent, eventColors } from '#lib/server/discord-events.js';
 import { deleteProjectSupportFiles } from '#lib/server/support-attachments.js';
 import { DELETED_RETENTION_MS, deleteVmRows, queueVmDeletion } from '#lib/server/vm-deletion.js';
 
@@ -29,7 +30,7 @@ export async function softDeleteOrganizationResources(
 			eq(vms.active, true),
 			ne(vms.status, 'deleting')
 		),
-		columns: { id: true, ownerProjectId: true, proxmoxId: true }
+		columns: { id: true, ownerProjectId: true, proxmoxId: true, vmTypeId: true }
 	});
 	for (const vm of undeletedVms) {
 		// biome-ignore lint/performance/noAwaitInLoops: each VM's final usage is metered one at a time so project usage caps are applied in order
@@ -50,6 +51,15 @@ export async function softDeleteOrganizationResources(
 		.update(organization)
 		.set({ deletedAt: now, slug: `deleted-${organizationId}` })
 		.where(eq(organization.id, organizationId));
+
+	announceDiscordEvent({
+		title: 'Project deleted',
+		color: eventColors.deleted,
+		fields: {
+			Project: adminProjectLink(organizationId),
+			'VMs deleted': String(undeletedVms.length)
+		}
+	});
 }
 
 export async function purgeExpiredDeletedOrganizations(now = Date.now(), limit = 25) {

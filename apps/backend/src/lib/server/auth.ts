@@ -20,6 +20,7 @@ import { updateProjectCustomer } from '#lib/server/billing/customers.js';
 import { context as requestContext } from '#lib/server/context.js';
 import { member, user as userTable } from '#lib/server/db/auth.schema.js';
 import { type Database, initDrizzle } from '#lib/server/db/index.js';
+import { adminUserLink, announceDiscordEvent, eventColors } from '#lib/server/discord-events.js';
 import { sendRenderedEmail } from '#lib/server/email.js';
 import { sendSecurityAlertEmail } from '#lib/server/email-notifications.js';
 import { getRuntimeEnv } from '#lib/server/env.js';
@@ -150,6 +151,11 @@ function buildAuth() {
 								set: { email: createdUser.email, name: createdUser.name }
 							}
 						);
+						announceDiscordEvent({
+							title: 'New user',
+							color: eventColors.created,
+							fields: { User: adminUserLink(createdUser.id) }
+						});
 						return Promise.resolve();
 					}
 				}

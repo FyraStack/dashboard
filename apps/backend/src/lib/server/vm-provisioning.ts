@@ -10,6 +10,12 @@ import {
 import { createBillingMeter } from '#lib/server/billing/metering.js';
 import { type Database, initDrizzle } from '#lib/server/db/index.js';
 import { baseImages, sshKeys, vms, vmTypes } from '#lib/server/db/schema.js';
+import {
+	adminProjectLink,
+	adminVmLink,
+	announceDiscordEvent,
+	eventColors
+} from '#lib/server/discord-events.js';
 import { errorMessage } from '#lib/server/errors.js';
 import { error } from '#lib/server/http.js';
 import {
@@ -271,6 +277,17 @@ async function provisionVm(db: Database, input: ProvisionVmInput) {
 			now
 		});
 	}
+
+	announceDiscordEvent({
+		title: 'New VM',
+		color: eventColors.created,
+		fields: {
+			VM: adminVmLink(vmId),
+			Plan: vmType.name,
+			Image: baseImage && `${baseImage.name} ${baseImage.version}`,
+			Project: adminProjectLink(input.projectId)
+		}
+	});
 
 	return { id: vmId };
 }

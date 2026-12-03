@@ -10,7 +10,13 @@ import { type LeakedDisks, proxmox } from '#lib/server/backends/index.js';
 import { deleteProjectServerEntity } from '#lib/server/billing/entities.js';
 import { hasUnsyncedUsageEvents, meterResourceThrough } from '#lib/server/billing/metering.js';
 import { type Database, initDrizzle } from '#lib/server/db/index.js';
-import { ipAssignments, paymentPeriods, vms, volumes } from '#lib/server/db/schema.js';
+import { ipAssignments, paymentPeriods, vms, vmTypes, volumes } from '#lib/server/db/schema.js';
+import {
+	adminProjectLink,
+	adminVmLink,
+	announceDiscordEvent,
+	eventColors
+} from '#lib/server/discord-events.js';
 import { errorMessage } from '#lib/server/errors.js';
 import { releaseVmNetworking } from '#lib/server/ipam.js';
 import { inSystemScope } from '#lib/server/scope.js';
@@ -21,7 +27,27 @@ interface DeletableVm {
 	proxmoxId: number | null;
 }
 
-export async function queueVmDeletion(db: Database, row: DeletableVm): Promise<void> {
+interface QueuedVm extends DeletableVm {
+	vmTypeId: string;
+}
+
+async function announceVmDeletion(db: Database, row: QueuedVm) {
+	const vmType = await db.query.vmTypes.findFirst({
+		where: eq(vmTypes.id, row.vmTypeId),
+		columns: { name: true }
+	});
+	announceDiscordEvent({
+		title: 'VM deleted',
+		color: eventColors.deleted,
+		fields: {
+			VM: adminVmLink(row.id),
+			Plan: vmType?.name,
+			Project: row.ownerProjectId && adminProjectLink(row.ownerProjectId)
+		}
+	});
+}
+
+export async function queueVmDeletion(db: Database, row: QueuedVm): Promise<void> {
 	await meterResourceThrough('vm', row.id).catch((err) => {
 		console.warn(`Failed to close billing meter for VM ${row.id} before deletion`, err);
 	});
@@ -34,6 +60,7 @@ export async function queueVmDeletion(db: Database, row: DeletableVm): Promise<v
 			proxmoxId: row.proxmoxId
 		}
 	});
+	await announceVmDeletion(db, row);
 }
 
 async function stopProvisioning(vmId: string) {

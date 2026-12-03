@@ -5,6 +5,12 @@ import {
 	ensureProjectCustomer
 } from '#lib/server/billing/customers.js';
 import { context } from '#lib/server/context.js';
+import {
+	adminProjectLink,
+	adminUserLink,
+	announceDiscordEvent,
+	eventColors
+} from '#lib/server/discord-events.js';
 import { error } from '#lib/server/http.js';
 
 export function toProjectName(name: string) {
@@ -38,6 +44,13 @@ export async function createOwnedProject(
 
 	await ensureLocalProjectBillingCustomer(org.id);
 	runInBackground(ensureProjectCustomer(org.id), `sync autumn customer for project ${org.id}`);
+
+	const ownerId = ownerUserId ?? context().locals.user?.id;
+	announceDiscordEvent({
+		title: 'New project',
+		color: eventColors.created,
+		fields: { Project: adminProjectLink(org.id), Owner: ownerId && adminUserLink(ownerId) }
+	});
 
 	return { id: org.id };
 }

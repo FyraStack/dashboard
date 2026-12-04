@@ -20,7 +20,6 @@ import { errorMessage } from '#lib/server/errors.js';
 import { error } from '#lib/server/http.js';
 import {
 	allocateVmNetworking,
-	ensureVmDelegatedRoute,
 	findIpv4Allocation,
 	findIpv6PrefixAllocation,
 	findIpv6TransitAllocation,

@@ -713,7 +713,7 @@ function tenantDescription(vmId: string, label: string) {
 	return `tenant ${vmId.slice(-8)} ${label}`;
 }
 
-async function createVyosDelegatedRoute(allocations: PendingAllocation[], vmId: string) {
+async function _createVyosDelegatedRoute(allocations: PendingAllocation[], vmId: string) {
 	if (!isVyosConfigured()) {
 		return;
 	}
@@ -733,7 +733,7 @@ async function createVyosDelegatedRoute(allocations: PendingAllocation[], vmId: 
 	});
 }
 
-async function deleteVyosDelegatedRoute(allocations: PendingAllocation[]) {
+async function _deleteVyosDelegatedRoute(allocations: PendingAllocation[]) {
 	if (!isVyosConfigured()) {
 		return;
 	}
@@ -837,7 +837,7 @@ export async function allocateVmNetworking(
 	}
 }
 
-export async function ensureVmDelegatedRoute(db: QueryableDb, vmId: string) {
+export async function ensureVmDelegatedRoute(_db: QueryableDb, _vmId: string) {
 	//await createVyosDelegatedRoute(await vmAllocations(db, vmId), vmId);
 }
 

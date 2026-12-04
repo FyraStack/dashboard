@@ -838,12 +838,12 @@ export async function allocateVmNetworking(
 }
 
 export async function ensureVmDelegatedRoute(db: QueryableDb, vmId: string) {
-	await createVyosDelegatedRoute(await vmAllocations(db, vmId), vmId);
+	//await createVyosDelegatedRoute(await vmAllocations(db, vmId), vmId);
 }
 
 export async function releaseVmNetworking(db: QueryableDb, vmId: string) {
 	const allocations = await vmAllocations(db, vmId);
-	await deleteVyosDelegatedRoute(allocations);
+	//await deleteVyosDelegatedRoute(allocations);
 	await deletePtrRecords(db, allocations).catch((err) => {
 		console.warn(`Failed to delete PTR records for VM ${vmId}`, err);
 	});

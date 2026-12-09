@@ -1,6 +1,6 @@
 const choices = [
-	['kitten', 'cat', 'neko', 'puppy', 'dog', 'doggy'],
-	['box', 'stack', 'rack', 'server', 'node']
+	['kitten', 'cat', 'neko', 'kbity', 'puppy', 'dog', 'doggy', 'ouppy', 'rabbit', 'bunny', 'bnuuy'],
+	['box', 'stack', 'rack', 'server', 'node', 'loaf']
 ];
 
 const choose = (i: number) => choices[i][Math.floor(Math.random() * choices[i].length)];

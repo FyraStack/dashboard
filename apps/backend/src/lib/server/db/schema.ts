@@ -83,6 +83,9 @@ export const vms = pgTable(
 		vmTypeId: ulidFk('vm_type_id')
 			.notNull()
 			.references(() => vmTypes.id),
+		baseImageId: ulidFk('base_image_id').references(() => baseImages.id, {
+			onDelete: 'set null'
+		}),
 		creationDate: date('creation_date').notNull(),
 		createdAt: bigint('created_at', { mode: 'number' })
 			.notNull()

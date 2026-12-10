@@ -193,6 +193,7 @@ async function provisionVm(db: Database, input: ProvisionVmInput) {
 			active: true,
 			ownerProjectId: input.projectId,
 			vmTypeId: input.vmTypeId,
+			baseImageId: baseImage?.id ?? null,
 			creationDate: new Date().toISOString().split('T')[0],
 			createdAt: now,
 			backend: 'proxmox',

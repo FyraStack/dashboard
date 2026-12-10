@@ -92,6 +92,7 @@ export const analyticsVms = analyticsSchema.view('vms').as((qb) =>
 			deletedAt: vms.deletedAt,
 			ownerProjectId: vms.ownerProjectId,
 			vmTypeId: vms.vmTypeId,
+			baseImageId: vms.baseImageId,
 			creationDate: vms.creationDate,
 			createdAt: vms.createdAt,
 			backend: vms.backend,

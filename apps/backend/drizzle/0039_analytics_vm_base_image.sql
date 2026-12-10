@@ -1,2 +1,1 @@
-DROP VIEW "analytics"."vms";--> statement-breakpoint
-CREATE VIEW "analytics"."vms" AS (select "id", "proxmox_id", "proxmox_node", "last_known_ipv4", "last_known_ipv6", "last_known_status", "last_known_uptime", "last_known_at", "active", "deleted_at", "owner_project_id", "vm_type_id", "base_image_id", "creation_date", "created_at", "backend", "status", "status_error" from "vms");
+CREATE OR REPLACE VIEW "analytics"."vms" AS (select "id", "proxmox_id", "proxmox_node", "last_known_ipv4", "last_known_ipv6", "last_known_status", "last_known_uptime", "last_known_at", "active", "deleted_at", "owner_project_id", "vm_type_id", "creation_date", "created_at", "backend", "status", "status_error", "base_image_id" from "vms");

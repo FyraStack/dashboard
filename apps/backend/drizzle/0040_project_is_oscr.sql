@@ -1,0 +1,2 @@
+ALTER TABLE "organization" ADD COLUMN "is_oscr" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE OR REPLACE VIEW "analytics"."organization" AS (select "id", "name", "slug", "created_at", "billing_exempt", "disabled", "deleted_at", "is_oscr" from "organization");

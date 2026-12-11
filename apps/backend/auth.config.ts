@@ -42,6 +42,12 @@ export default betterAuth({
 							bigint: true,
 							input: false,
 							required: false
+						},
+						isOscr: {
+							type: 'boolean',
+							input: false,
+							required: true,
+							defaultValue: false
 						}
 					}
 				}

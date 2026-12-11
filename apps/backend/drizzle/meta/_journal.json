@@ -281,6 +281,13 @@
       "when": 1796862291917,
       "tag": "0039_analytics_vm_base_image",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797032800889,
+      "tag": "0040_project_is_oscr",
+      "breakpoints": true
     }
   ]
 }

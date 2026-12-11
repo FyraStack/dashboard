@@ -27,7 +27,8 @@ export const analyticsOrganization = analyticsSchema.view('organization').as((qb
 			createdAt: organization.createdAt,
 			billingExempt: organization.billingExempt,
 			disabled: organization.disabled,
-			deletedAt: organization.deletedAt
+			deletedAt: organization.deletedAt,
+			isOscr: organization.isOscr
 		})
 		.from(organization)
 );

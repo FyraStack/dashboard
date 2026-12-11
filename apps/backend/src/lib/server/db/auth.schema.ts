@@ -133,7 +133,8 @@ export const organization = pgTable('organization', {
 	metadata: text('metadata'),
 	billingExempt: boolean('billing_exempt').default(false).notNull(),
 	disabled: boolean('disabled').default(false).notNull(),
-	deletedAt: bigint('deleted_at', { mode: 'number' })
+	deletedAt: bigint('deleted_at', { mode: 'number' }),
+	isOscr: boolean('is_oscr').default(false).notNull()
 });
 
 export const member = pgTable(

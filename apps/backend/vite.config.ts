@@ -1,23 +1,31 @@
 import { cloudflare } from '@cloudflare/vite-plugin';
+import { sentryVitePlugin } from '@sentry/bundler-plugins/vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, loadEnv } from 'vite';
 
-function exposeHyperdriveLocalConnectionString(mode: string) {
+function exposeHyperdriveLocalConnectionString(env: Record<string, string>) {
 	const name = 'CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE';
-	const connectionString = loadEnv(mode, process.cwd(), '')[name];
+	const connectionString = env[name];
 	if (connectionString && !process.env[name]) {
 		process.env[name] = connectionString;
 	}
 }
 
 export default defineConfig(({ command, mode }) => {
-	exposeHyperdriveLocalConnectionString(mode);
+	const env = loadEnv(mode, process.cwd(), '');
+	exposeHyperdriveLocalConnectionString(env);
 
 	return {
 		server: { host: '127.0.0.1', port: 5174, strictPort: true },
 		plugins: [
 			svelte(),
-			cloudflare({ configPath: command === 'serve' ? 'wrangler.local.jsonc' : 'wrangler.jsonc' })
+			cloudflare({ configPath: command === 'serve' ? 'wrangler.local.jsonc' : 'wrangler.jsonc' }),
+			sentryVitePlugin({
+				disable: !env.SENTRY_AUTH_TOKEN,
+				org: env.SENTRY_ORG,
+				project: env.SENTRY_PROJECT,
+				authToken: env.SENTRY_AUTH_TOKEN
+			})
 		]
 	};
 });

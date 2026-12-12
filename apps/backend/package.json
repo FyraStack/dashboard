@@ -17,7 +17,7 @@
 	"scripts": {
 		"auth:schema": "auth generate --config auth.config.ts --output src/lib/server/db/auth.schema.ts --yes",
 		"build": "vite build",
-		"cf:deploy": "vite build && wrangler deploy",
+		"cf:deploy": "wrangler deploy",
 		"cf:deploy:preview": "CLOUDFLARE_ENV=preview vite build && wrangler deploy",
 		"cf:typegen": "wrangler types --include-runtime=false --env-file .env.example --strict-vars=false",
 		"check": "tsc --noEmit",
@@ -52,6 +52,7 @@
 		"@better-svelte-email/cli": "^2.1.1",
 		"@cloudflare/vite-plugin": "catalog:",
 		"@cloudflare/workers-types": "^5.20261002.1",
+		"@sentry/bundler-plugins": "11.8.0",
 		"@sveltejs/vite-plugin-svelte": "^7.2.0",
 		"@types/node": "^26.1.1",
 		"@types/pg": "^8.20.0",

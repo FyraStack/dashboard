@@ -1,5 +1,5 @@
 import { waitUntil } from 'cloudflare:workers';
-import { getClient, Scope } from '@sentry/cloudflare';
+import { cronTriggersIntegration, getClient, Scope } from '@sentry/cloudflare';
 import type { Context } from '#lib/server/context.js';
 
 type SentryClient = NonNullable<ReturnType<typeof getClient>>;
@@ -17,7 +17,12 @@ export function sentryOptions(env: Env) {
 		dsn: env.SENTRY_DSN,
 		tracesSampleRate: import.meta.env.DEV ? 1.0 : 0.1,
 		environment: import.meta.env.DEV ? 'development' : 'production',
-		initialScope: { tags: { service: 'backend' } }
+		initialScope: { tags: { service: 'backend' } },
+		integrations: [
+			cronTriggersIntegration({
+				monitorSlug: () => ({ monitorSlug: 'backend-scheduled', checkinMargin: 5, maxRuntime: 15 })
+			})
+		]
 	};
 }
 

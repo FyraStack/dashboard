@@ -83,13 +83,20 @@ class Api extends WorkerEntrypoint<Env> {
 		);
 	}
 
-	scheduled(_controller: ScheduledController) {
+	async scheduled(_controller: ScheduledController) {
+		const jobs = [runJob('maintenance', runMaintenance)];
 		if (this.env.BILLING_DISABLED === 'true') {
 			console.warn('billing skipped: BILLING_DISABLED is true');
 		} else {
-			this.ctx.waitUntil(runJob('billing', runBilling));
+			jobs.push(runJob('billing', runBilling));
 		}
-		this.ctx.waitUntil(runJob('maintenance', runMaintenance));
+
+		const failures = (await Promise.allSettled(jobs)).flatMap((result) =>
+			result.status === 'rejected' ? [result.reason] : []
+		);
+		if (failures.length > 0) {
+			throw new AggregateError(failures, `${failures.length} scheduled job(s) failed`);
+		}
 	}
 
 	health() {

@@ -42,6 +42,10 @@
 	const MIN_FONT_PX = 6;
 	const RECONNECT_DELAY_MS = 3000;
 	const HEARTBEAT_INTERVAL_MS = 30_000;
+	const LOGIN_HINT_DELAY_MS = 3000;
+	const MAX_BANNER_BYTES = 128;
+	const PROXMOX_BANNER =
+		/^starting serial terminal on interface serial\d+(?: \(press Ctrl\+. to exit\))?$/;
 	const DEFAULT_EXTENT: ScreenSize = { cols: 80, rows: 25 };
 
 	let { vmId, vmName }: { vmId: string; vmName: string } = $props();
@@ -55,6 +59,8 @@
 	let statusMessage = $state<string | null>(null);
 	let reconnecting = $state(false);
 	let starting = $state(false);
+	let startupOutput = $state<string | null>(null);
+	let showLoginHint = $state(false);
 	let filter = new OvmfSerialFilter();
 	let firmware: FirmwareLayout | null = null;
 	let baseRowHeight: string | null = null;
@@ -66,6 +72,23 @@
 	let replaying = false;
 
 	const showOverlay = $derived(consoleState !== 'connected');
+
+	$effect(() => {
+		if (consoleState !== 'connected' || startupOutput === null) {
+			return;
+		}
+		const text = startupOutput.trim();
+		if (text && !PROXMOX_BANNER.test(text)) {
+			return;
+		}
+		const timer = setTimeout(() => {
+			showLoginHint = true;
+		}, LOGIN_HINT_DELAY_MS);
+		return () => {
+			clearTimeout(timer);
+			showLoginHint = false;
+		};
+	});
 
 	$effect(() => {
 		GhosttyCore.load().then(
@@ -204,6 +227,12 @@
 			growFirmwareExtent(result.maxCol, result.maxRow);
 		}
 		if (result.bytes.length) {
+			if (startupOutput !== null) {
+				startupOutput =
+					startupOutput.length + result.bytes.length > MAX_BANNER_BYTES
+						? null
+						: startupOutput + new TextDecoder().decode(result.bytes);
+			}
 			terminal?.write(result.bytes);
 		}
 		if (result.reset && firmware) {
@@ -227,6 +256,7 @@
 		if (replaying || consoleState !== 'connected' || socket?.readyState !== WebSocket.OPEN) {
 			return;
 		}
+		startupOutput = null;
 		socket.send(JSON.stringify({ type: 'input', data: input }));
 	}
 
@@ -250,6 +280,9 @@
 			consoleState = payload.state;
 			statusMessage = payload.message ?? null;
 		} else if (payload.state === 'connected') {
+			if (consoleState !== 'connected') {
+				startupOutput = '';
+			}
 			consoleState = 'connected';
 			statusMessage = null;
 			if (lastSize) {
@@ -438,6 +471,16 @@
 	{:else}
 		<div class="fyra-console-placeholder absolute inset-0"></div>
 	{/if}
+
+	<div
+		role="status"
+		class="pointer-events-none absolute inset-x-4 bottom-6 text-center text-base text-pretty text-gray-300 sm:text-sm"
+	>
+		{#if showLoginHint}
+			Press <kbd class="border border-white/25 bg-gray-800 px-1.5 py-0.5 text-gray-100">Enter</kbd>
+			to show the login prompt.
+		{/if}
+	</div>
 
 	{#if showOverlay}
 		<div

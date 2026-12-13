@@ -6,7 +6,6 @@ import type { initDrizzle } from '#lib/server/db/index.js';
 import { ipamAllocations, ipamPrefixes, vms } from '#lib/server/db/schema.js';
 import { error } from '#lib/server/http.js';
 import { deletePtrRecords } from '#lib/server/ptr-records.js';
-import { isVyosConfigured, VyosClient } from '#lib/server/vyos.js';
 
 type IpFamily = 'ipv4' | 'ipv6';
 
@@ -709,45 +708,6 @@ async function createLocalAllocation(
 	error(409, `No available ${allocationKindLabels[kind]}`);
 }
 
-function tenantDescription(vmId: string, label: string) {
-	return `tenant ${vmId.slice(-8)} ${label}`;
-}
-
-async function _createVyosDelegatedRoute(allocations: PendingAllocation[], vmId: string) {
-	if (!isVyosConfigured()) {
-		return;
-	}
-
-	const ipv6TransitAllocation = findIpv6TransitAllocation(allocations);
-	const ipv6PrefixAllocation = findIpv6PrefixAllocation(allocations);
-
-	if (!(ipv6PrefixAllocation?.prefix && ipv6TransitAllocation?.address)) {
-		return;
-	}
-
-	const client = new VyosClient();
-	await client.createDelegatedRoute({
-		destination: ipv6PrefixAllocation.prefix,
-		gateway: ipv6TransitAllocation.address,
-		description: tenantDescription(vmId, 'IPv6 prefix')
-	});
-}
-
-async function _deleteVyosDelegatedRoute(allocations: PendingAllocation[]) {
-	if (!isVyosConfigured()) {
-		return;
-	}
-
-	const ipv6PrefixAllocation = findIpv6PrefixAllocation(allocations);
-
-	if (!ipv6PrefixAllocation?.prefix) {
-		return;
-	}
-
-	const client = new VyosClient();
-	await client.deleteDelegatedRoute(ipv6PrefixAllocation.prefix);
-}
-
 export async function vmAllocations(db: QueryableDb, vmId: string): Promise<PendingAllocation[]> {
 	const allocations = await db.query.ipamAllocations.findMany({
 		where: eq(ipamAllocations.associatedVmId, vmId),
@@ -837,13 +797,8 @@ export async function allocateVmNetworking(
 	}
 }
 
-export async function ensureVmDelegatedRoute(_db: QueryableDb, _vmId: string) {
-	//await createVyosDelegatedRoute(await vmAllocations(db, vmId), vmId);
-}
-
 export async function releaseVmNetworking(db: QueryableDb, vmId: string) {
 	const allocations = await vmAllocations(db, vmId);
-	//await deleteVyosDelegatedRoute(allocations);
 	await deletePtrRecords(db, allocations).catch((err) => {
 		console.warn(`Failed to delete PTR records for VM ${vmId}`, err);
 	});
@@ -862,7 +817,7 @@ export async function reconcileOrphanedIpamAllocations(db: QueryableDb, limit = 
 	let failed = 0;
 	for (const { vmId } of orphaned) {
 		try {
-			// biome-ignore lint/performance/noAwaitInLoops: releasing networking writes VyOS and Bunny config, which must not race between VMs
+			// biome-ignore lint/performance/noAwaitInLoops: releasing networking updates Bunny DNS records, which must not race between VMs
 			await releaseVmNetworking(db, vmId);
 			released += 1;
 		} catch (err) {

@@ -4,7 +4,6 @@
 
 1. `pnpm install`
 2. `cd dev`
-2. `vyos/build-image.sh`
 3. `podman compose up -d`
 4. `pve/init-cluster.sh`
 5. Copy `apps/backend/.env.example` to `apps/backend/.env`
@@ -31,7 +30,6 @@ Details, one-time machine setup, and caveats: [dev/README.md](dev/README.md)
 - Highly recommended:
   - Proxmox (printed by `dev/pve/init-cluster.sh`)
 - Optional:
-  - VyOS (values in [dev/README.md](dev/README.md))
   - GitHub
   - Google
   - Cloudflare email key

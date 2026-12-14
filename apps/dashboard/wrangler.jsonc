@@ -63,6 +63,13 @@
 	"env": {
 		"preview": {
 			"minify": true,
+			"workers_dev": false,
+			"routes": [
+				{
+					"pattern": "preview.dash.fyrastack.com",
+					"custom_domain": true
+				}
+			],
 			"vars": {
 				"PUBLIC_POSTHOG_KEY": "phc_xpPsXXeqca5GUtozk5DvUdTFMwAjYN7z4SDYLHSqwHpX",
 				"PUBLIC_POSTHOG_HOST": "https://us.posthog.com",

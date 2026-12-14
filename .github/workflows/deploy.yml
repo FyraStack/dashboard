@@ -11,6 +11,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,9 +32,9 @@ jobs:
       - run: pnpm --filter stack-backend run db:migrate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      - run: pnpm --filter stack-backend run cf:deploy
+      - run: pnpm --filter stack-backend exec wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      - run: pnpm --filter stack-dashboard run cf:deploy
+      - run: pnpm --filter stack-dashboard exec wrangler deploy --env=""
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -9,10 +9,7 @@
 	},
 	"scripts": {
 		"build": "vite build",
-		"cf:deploy": "wrangler deploy --env=\"\"",
-		"cf:deploy:preview": "pnpm run build && wrangler deploy --env preview",
 		"cf:dev": "pnpm run build && wrangler dev -c wrangler.local.jsonc --local-protocol http",
-		"cf:dev:remote": "pnpm run build && wrangler dev --remote",
 		"check": "svelte-kit sync && GOMAXPROCS=2 svelte-check --tsconfig ./tsconfig.json --tsgo-experimental-api",
 		"check:watch": "svelte-kit sync && GOMAXPROCS=2 svelte-check --tsconfig ./tsconfig.json --tsgo-experimental-api --watch",
 		"dev": "vite dev",

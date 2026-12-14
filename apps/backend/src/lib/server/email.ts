@@ -205,37 +205,36 @@ export async function sendEmail({ subject, to, html, text }: SendEmailParams) {
 		return;
 	}
 
-	const cloudflareApiToken = env.CLOUDFLARE_EMAIL_API_TOKEN ?? env.CLOUDFLARE_API_TOKEN;
-	if (cloudflareApiToken) {
-		const accountId =
-			env.CLOUDFLARE_ACCOUNT_ID ?? (await getCloudflareAccountId(cloudflareApiToken));
-
-		await instrument(
-			'email.send',
-			() =>
-				sendCloudflareEmail({
-					accountId,
-					apiToken: cloudflareApiToken,
-					fromAddress,
-					fromName,
-					replyTo,
-					to,
-					subject,
-					html,
-					text
-				}),
-			{ 'email.provider': 'rest' }
+	if (import.meta.env.DEV) {
+		console.info(
+			`[Email skipped: EMAIL binding is unavailable in dev.]\nTo: ${to}\nSubject: ${subject}\n\n${text}`
 		);
 		return;
 	}
 
-	if (!import.meta.env.DEV) {
+	const cloudflareApiToken = env.CLOUDFLARE_EMAIL_API_TOKEN ?? env.CLOUDFLARE_API_TOKEN;
+	if (!cloudflareApiToken) {
 		throw new Error(
 			'No email provider is configured. Configure the EMAIL binding or set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_EMAIL_API_TOKEN.'
 		);
 	}
 
-	console.info(
-		`[Email skipped: EMAIL binding is unavailable in Vite dev and REST fallback is not configured.]\nTo: ${to}\nSubject: ${subject}\n\n${text}`
+	const accountId = env.CLOUDFLARE_ACCOUNT_ID ?? (await getCloudflareAccountId(cloudflareApiToken));
+
+	await instrument(
+		'email.send',
+		() =>
+			sendCloudflareEmail({
+				accountId,
+				apiToken: cloudflareApiToken,
+				fromAddress,
+				fromName,
+				replyTo,
+				to,
+				subject,
+				html,
+				text
+			}),
+		{ 'email.provider': 'rest' }
 	);
 }

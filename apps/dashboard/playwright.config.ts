@@ -26,6 +26,7 @@ export default defineConfig({
 	reporter: 'list',
 	testDir: './tests',
 	testMatch: /.*\.test\.ts/,
+	workers: isCI ? 4 : undefined,
 	// The timeout for the accessibility tests only.
 	timeout: 180 * 1000,
 	webServer: [

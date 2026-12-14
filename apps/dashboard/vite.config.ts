@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { sentrySvelteKit } from '@sentry/sveltekit/vite';
 import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -7,26 +6,24 @@ import { serialConsoleBasePath } from 'stack-shared/routes';
 import { FileSystemIconLoader } from 'unplugin-icons/loaders';
 import Icons from 'unplugin-icons/vite';
 import { defineConfig, loadEnv } from 'vite';
-
-function shareDevRegistryWithBackend() {
-	const wranglerEntry = createRequire(import.meta.url).resolve('wrangler');
-	const miniflare = createRequire(wranglerEntry)('miniflare') as {
-		getDefaultDevRegistryPath: () => string;
-	};
-	process.env.CLOUDFLARE_DEV_REGISTRY_PATH = miniflare.getDefaultDevRegistryPath();
-}
+import { devServer } from '../../dev/dev-server.ts';
 
 export default defineConfig(({ command, mode }) => {
 	const env = loadEnv(mode, process.cwd(), '');
 	if (command === 'serve') {
-		shareDevRegistryWithBackend();
+		process.env.CLOUDFLARE_DEV_REGISTRY_PATH = devServer.registryPath;
 	}
 
 	return {
 		server: {
 			host: 'localhost',
+			port: devServer.dashboardPort,
+			strictPort: true,
 			proxy: {
-				[serialConsoleBasePath]: { target: 'http://127.0.0.1:5174', ws: true }
+				[serialConsoleBasePath]: {
+					target: `http://127.0.0.1:${devServer.backendPort}`,
+					ws: true
+				}
 			}
 		},
 		plugins: [
@@ -45,7 +42,8 @@ export default defineConfig(({ command, mode }) => {
 				compilerOptions: { experimental: { async: true } },
 				adapter: adapter({ platformProxy: { configPath: 'wrangler.local.jsonc' } }),
 				experimental: { remoteFunctions: true },
-				tracing: { server: true }
+				tracing: { server: true },
+				version: { name: env.GITHUB_SHA }
 			}),
 
 			Icons({

@@ -5,7 +5,6 @@
 	"compatibility_date": "2026-04-05",
 	"compatibility_flags": ["nodejs_compat"],
 	"vars": {
-		"ORIGIN": "http://localhost:5173",
 		"EMAIL_FROM_ADDRESS": "no-reply@example.com",
 		"EMAIL_FROM_NAME": "Fyra Stack",
 		"EMAIL_REPLY_TO": "support@example.com",

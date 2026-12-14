@@ -14,5 +14,5 @@
 		"rewriteRelativeImportExtensions": true,
 		"forceConsistentCasingInFileNames": true
 	},
-	"include": ["src", "worker-configuration.d.ts", "*.ts"]
+	"include": ["src", "scripts", "worker-configuration.d.ts", "*.ts"]
 }

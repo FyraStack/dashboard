@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [check, lint]
+        task: [check, lint, build]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         
@@ -26,3 +26,34 @@ jobs:
           runtime: node@lts
           
       - run: pnpm run ${{ matrix.task }}
+
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up PNPM
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+          runtime: node@lts
+
+      - run: pnpm --filter stack-backend db:generate
+      - name: Fail if the schema has changes without a migration
+        run: test -z "$(git status --porcelain apps/backend/drizzle)"
+      - run: pnpm --filter stack-backend db:migrate
+      - run: pnpm --filter stack-backend db:seed

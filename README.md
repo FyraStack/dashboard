@@ -2,35 +2,21 @@
 
 ## Usage (dev)
 
-1. `pnpm install`
-2. `cd dev`
-3. `podman compose up -d`
-4. `pve/init-cluster.sh`
-5. Copy `apps/backend/.env.example` to `apps/backend/.env`
-6. Add secrets to `apps/backend/.env`
-  - Set `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` and set all `VPC` stuff to false
-  - set `BETTER_AUTH_SECRET` to any value
-7. Set up the database: `pnpm --filter stack-backend db:migrate`
-8. Seed test IPs: `podman exec -i fyra-postgres psql -U postgres < dev/seed-ipam.sql`
-9. `pnpm dev` (runs the backend worker on port 5174 and the dashboard on 5173; the dashboard reaches the backend through the `BACKEND` service binding, so both must be running)
+1. `pnpm dev:up`: installs deps, starts Postgres and a Proxmox node, creates `apps/backend/.env`, migrates and seeds
+2. `pnpm dev` (backend on 5174, dashboard on 5173; both must be running). In a git worktree, `pnpm dev:up` links the main checkout's `.env` and `pnpm dev` picks its own ports, so worktrees run side by side.
+3. Log in as `admin@fyrastack.test` or `member@fyrastack.test`, password `fyradev123`
 
-## Deploying
-
-`pnpm cf:deploy` builds everything, deploys `stack-backend`, then `stack-dashboard` (the dashboard's service binding needs the backend to exist first). `pnpm cf:deploy:preview` does the same for the preview environments.
+`pnpm dev:ui` runs only the dashboard against fixture data. `pnpm dev:down` stops the stack; `pnpm dev:reset` also deletes its volumes.
 
 Details, one-time machine setup, and caveats: [dev/README.md](dev/README.md)
 
-### secrets
+## Deploying
 
-- Required:
-  - Generate Better Auth
-  - Autumn
-  - Postgres connection URL
-    - with the dev compose stack: `postgres://postgres:mysecretpassword@127.0.0.1:5432/postgres`
-- Highly recommended:
-  - Proxmox (printed by `dev/pve/init-cluster.sh`)
-- Optional:
-  - GitHub
-  - Google
-  - Cloudflare email key
-  - Bunny.net API key
+Production deploys only from CI on push to `main` (`.github/workflows/deploy.yml`): it builds, migrates, deploys `stack-backend`, then `stack-dashboard` (the dashboard's service binding needs the backend to exist first). Preview deploys are disabled until preview has its own database and Proxmox.
+
+### optional secrets (`apps/backend/.env`)
+
+- Autumn (billing)
+- GitHub OAuth
+- Cloudflare email key
+- Bunny.net API key

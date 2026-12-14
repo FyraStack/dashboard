@@ -131,7 +131,7 @@
 				"crons": []
 			},
 			"vars": {
-				"ORIGIN": "https://stack-dashboard-preview.fyralabs.workers.dev",
+				"ORIGIN": "https://preview.dash.fyrastack.com",
 				"EMAIL_FROM_ADDRESS": "no-reply@fyrastack.com",
 				"EMAIL_FROM_NAME": "Fyra Stack",
 				"EMAIL_REPLY_TO": "support@fyralabs.com",

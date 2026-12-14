@@ -32,9 +32,7 @@ ip link set wg0 up
 
 ip link del vxlan100 2>/dev/null || true
 ip link add vxlan100 type vxlan id 100 dstport 4789 local 172.30.10.20 dev eth0
-for peer in 172.30.10.11 172.30.10.12 172.30.10.13; do
-	bridge fdb append 00:00:00:00:00:00 dev vxlan100 dst "$peer"
-done
+bridge fdb append 00:00:00:00:00:00 dev vxlan100 dst 172.30.10.11
 ip addr add 203.0.113.1/24 dev vxlan100
 ip addr add 2001:db8:0:1::1/64 dev vxlan100
 ip addr add fe80::1040:ffff/64 dev vxlan100

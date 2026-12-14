@@ -17,13 +17,12 @@
 	"scripts": {
 		"auth:schema": "auth generate --config auth.config.ts --output src/lib/server/db/auth.schema.ts --yes",
 		"build": "vite build",
-		"cf:deploy": "wrangler deploy",
-		"cf:deploy:preview": "CLOUDFLARE_ENV=preview vite build && wrangler deploy",
 		"cf:typegen": "wrangler types --include-runtime=false --env-file .env.example --strict-vars=false",
 		"check": "tsc --noEmit",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
-		"db:push": "drizzle-kit push",
+		"db:reset": "node --env-file-if-exists=.env scripts/reset.ts",
+		"db:seed": "node --env-file-if-exists=.env scripts/seed.ts",
 		"db:studio": "drizzle-kit studio",
 		"dev": "vite dev",
 		"email:dev": "bse dev -d src/lib/emails -c src/lib/emails/theme.css"
@@ -58,6 +57,7 @@
 		"@types/pg": "^8.20.0",
 		"auth": "^1.7.16",
 		"drizzle-kit": "^0.31.10",
+		"pg-connection-string": "^2.14.0",
 		"typescript": "^6.0.3",
 		"vite": "^8.1.5",
 		"wrangler": "catalog:"

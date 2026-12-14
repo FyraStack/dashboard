@@ -1,6 +1,6 @@
 # Local Dev Stack
 
-Postgres and a 3-node Proxmox HA cluster in containers.
+Postgres and a single-node Proxmox cluster in containers.
 
 ## One-time machine setup (Linux)
 
@@ -9,52 +9,26 @@ sudo dnf install podman podman-compose wireguard-tools
 printf 'fs.inotify.max_user_instances=512\nfs.inotify.max_user_watches=1048576\n' | sudo tee /etc/sysctl.d/99-fyrastack-dev.conf && sudo sysctl --system
 ```
 
-this is needed cause the 3 proxmox nodes will make a lot of inotify instances.
+this is needed cause the proxmox node makes a lot of inotify instances.
 
 `wireguard-tools` is needed to reach VM IPs from the host.
 
-## First-time setup
-
-1. `cd dev && podman compose up -d`
-2. `dev/pve/init-cluster.sh`: forms the cluster, provisions storage/token/SDN, prints the `PROXMOX_*` env block
-3. Copy `apps/backend/.env.example` to `apps/backend/.env` and set `BETTER_AUTH_SECRET` (any string in dev) and the `PROXMOX_TOKEN_SECRET` printed by `init-cluster.sh`; everything else defaults to the dev stack
-4. `pnpm --filter stack-backend db:migrate`
-5. `podman exec -i fyra-postgres psql -U postgres < dev/seed-ipam.sql`
-
 ## usage
 
-- `pnpm dev` (backend on 5174, dashboard on 5173)
+- `pnpm dev:up` starts everything, forms the cluster (`dev/pve/init-cluster.sh`) and writes `PROXMOX_TOKEN_SECRET` into `apps/backend/.env`. 
+- `pnpm --filter stack-backend db:reset` wipes and reseeds the local database only.
+- Worktrees share the main checkout's stack and `.env` (symlinked by `pnpm dev:up`); ports come from the worktree path, or `FYRA_DEV_PORT`. For schema work, replace the symlink with a copy pointing at its own database (`podman exec fyra-postgres createdb -U postgres <name>`).
 - VM test IPs (`203.0.113.0/24`, `2001:db8:0:1::/64`, `2001:db8:100::/56`) from the host:
   `sudo wg-quick up dev/fyra-wg.conf` / `sudo wg-quick down dev/fyra-wg.conf`
-- PVE web UIs: `https://127.0.0.1:8006`-`8008` (root / fyradev)
+- PVE web UI: `https://127.0.0.1:8006` (root / fyradev)
+- Sent emails and traces: `http://127.0.0.1:5174/cdn-cgi/local/explorer`
 - The backend reaches Proxmox over HTTP via `fyra-tls-proxy` (`127.0.0.1:18006`) because workerd can't skip verification of the self-signed certificate.
 
-## After a reboot or stack restart
+## fixture UI mode
 
-```sh
-cd dev && podman compose up -d
-dev/pve/init-cluster.sh
-```
-
-the above rotates `PROXMOX_TOKEN_SECRET`, so update `apps/backend/.env` with the newly printed value. `podman compose down -v` for a factory reset.
-
-## fixture UI mode (non-Linux)
-
-Use fixture mode when you only need to test Svelte UI changes and do not want
-to run Postgres or Proxmox. This is the easiest path on macOS.
-
-Fixture mode is enabled by `ACCESSIBILITY_FIXTURES=1`. It installs a fake
-authenticated admin session, a fake project, and one fake VM.
-
-From the repo root:
-
-```sh
-CI=true \
-ACCESSIBILITY_FIXTURES=1 \
-pnpm --filter stack-dashboard run dev --host localhost --port 5173
-```
+`pnpm dev:ui` runs the dashboard alone with a fake admin session, project and VM (`ACCESSIBILITY_FIXTURES=1`). No containers needed, so it also works on macOS. Auth endpoints and attachments still need the backend.
 
 ## Caveats
 
-- this currently only works on linux.
+- the full stack only works on linux.
 - no guarantees on vm performance.

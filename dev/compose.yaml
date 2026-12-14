@@ -59,8 +59,8 @@ services:
     image: docker.io/dockurr/proxmox
     container_name: fyra-pve1
     hostname: pve1
-    mem_limit: 2g
-    memswap_limit: 3g
+    mem_limit: 4g
+    memswap_limit: 6g
     privileged: true
     stop_grace_period: 2m
     dns: [1.1.1.1]
@@ -77,52 +77,6 @@ services:
     networks:
       pve:
         ipv4_address: 172.30.10.11
-
-  pve2:
-    image: docker.io/dockurr/proxmox
-    container_name: fyra-pve2
-    hostname: pve2
-    mem_limit: 2g
-    memswap_limit: 3g
-    privileged: true
-    stop_grace_period: 2m
-    dns: [1.1.1.1]
-    environment:
-      PASSWORD: fyradev
-    ports:
-      - "127.0.0.1:8007:8006"
-    volumes:
-      - pve2_data:/var/lib/vz
-      - pve2_config:/var/lib/pve-cluster
-      - pve2_corosync:/etc/corosync
-      - pve2_ssh:/root/.ssh
-      - pve_shared:/shared
-    networks:
-      pve:
-        ipv4_address: 172.30.10.12
-
-  pve3:
-    image: docker.io/dockurr/proxmox
-    container_name: fyra-pve3
-    hostname: pve3
-    mem_limit: 2g
-    memswap_limit: 3g
-    privileged: true
-    stop_grace_period: 2m
-    dns: [1.1.1.1]
-    environment:
-      PASSWORD: fyradev
-    ports:
-      - "127.0.0.1:8008:8006"
-    volumes:
-      - pve3_data:/var/lib/vz
-      - pve3_config:/var/lib/pve-cluster
-      - pve3_corosync:/etc/corosync
-      - pve3_ssh:/root/.ssh
-      - pve_shared:/shared
-    networks:
-      pve:
-        ipv4_address: 172.30.10.13
 
 networks:
   pve:
@@ -143,11 +97,3 @@ volumes:
   pve1_config:
   pve1_corosync:
   pve1_ssh:
-  pve2_data:
-  pve2_config:
-  pve2_corosync:
-  pve2_ssh:
-  pve3_data:
-  pve3_config:
-  pve3_corosync:
-  pve3_ssh:

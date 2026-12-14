@@ -1,3 +1,5 @@
+import type { StackError } from './errors.ts';
+
 export const authBasePath = '/api/auth';
 
 export const pendingPasskeyHintCookie = 'pending_passkey_2fa_hint';
@@ -26,3 +28,19 @@ export const sessionCookieNames = [
 export const twoFactorDisableMethods = ['totp', 'backupCode'] as const;
 
 export type TwoFactorDisableMethod = (typeof twoFactorDisableMethods)[number];
+
+export type VerificationCodeCooldownError = StackError<'code_recently_sent'>;
+
+export type VerificationAttemptsExceededError = StackError<'too_many_attempts'>;
+
+export interface VerificationMethodMismatchError extends StackError<'wrong_verification_method'> {
+	requiredMethod: VerificationMethod;
+}
+
+export type TotpResetEmailUnverifiedError = StackError<'email_not_verified'>;
+
+export type VerificationError =
+	| VerificationCodeCooldownError
+	| VerificationAttemptsExceededError
+	| VerificationMethodMismatchError
+	| TotpResetEmailUnverifiedError;

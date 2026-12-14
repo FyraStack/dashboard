@@ -94,6 +94,7 @@
 	let attachTarget = $state<Volume | null>(null);
 	let attachServer = $state('');
 	let actionError = $state('');
+	let attachedConflict = $state<{ volumeId: string; vmName: string | null } | null>(null);
 	let creatingVolume = $state(false);
 	let attachingVolume = $state(false);
 	let detachingVolumeIds = $state<string[]>([]);
@@ -132,12 +133,23 @@
 		});
 	});
 
+	function clearActionError() {
+		actionError = '';
+		attachedConflict = null;
+	}
+
+	function showAttachedConflict(volumeId: string, conflict: { message: string; vmId: string }) {
+		actionError = conflict.message;
+		const vmName = data.vms.find((vm) => vm.id === conflict.vmId)?.name ?? null;
+		attachedConflict = { volumeId, vmName };
+	}
+
 	async function createVolume() {
 		const projectId = page.params.projectid;
 		if (!(projectId && newName.trim()) || creatingVolume) {
 			return;
 		}
-		actionError = '';
+		clearActionError();
 		creatingVolume = true;
 		try {
 			await createProjectVolume({ projectId, name: newName.trim(), size: newSize });
@@ -169,9 +181,10 @@
 		if (!ok) {
 			return;
 		}
-		actionError = '';
+		clearActionError();
 		deletingVolumeIds = [...deletingVolumeIds, id];
 		try {
+			let result: Awaited<ReturnType<typeof deleteProjectVolume>> | undefined;
 			await runOptimistic({
 				apply: () => {
 					const volume = volumes[idx];
@@ -181,9 +194,14 @@
 						volume.status = previousStatus;
 					};
 				},
-				commit: () => deleteProjectVolume({ volumeId: id }),
+				commit: async () => {
+					result = await deleteProjectVolume({ volumeId: id });
+				},
 				invalidates: [dependencies.project.volumes]
 			});
+			if (result && !result.ok) {
+				showAttachedConflict(id, result.error);
+			}
 		} catch (err) {
 			actionError = getErrorMessage(err, 'Failed to delete volume.');
 		} finally {
@@ -195,7 +213,7 @@
 		if (detachingVolumeIds.includes(id)) {
 			return;
 		}
-		actionError = '';
+		clearActionError();
 		detachingVolumeIds = [...detachingVolumeIds, id];
 		try {
 			await detachProjectVolume({ volumeId: id });
@@ -218,12 +236,15 @@
 			return;
 		}
 		const volumeId = attachTarget.id;
-		actionError = '';
+		clearActionError();
 		attachingVolume = true;
 		try {
-			await attachProjectVolume({ volumeId, vmId: attachServer });
+			const result = await attachProjectVolume({ volumeId, vmId: attachServer });
 			attachOpen = false;
 			attachTarget = null;
+			if (!result.ok) {
+				showAttachedConflict(volumeId, result.error);
+			}
 			await invalidate(dependencies.project.volumes);
 		} catch (err) {
 			actionError = getErrorMessage(err, 'Failed to attach volume.');
@@ -252,9 +273,24 @@
 	</div>
 	{#if actionError}
 		<div
-			class="border-b border-red-300 bg-red-100 px-5 py-2 text-xs text-red-800 dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-400"
+			class="flex items-center justify-between gap-3 border-b border-red-300 bg-red-100 px-5 py-2 text-xs text-red-800 dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-400"
 		>
-			{actionError}
+			<span>{actionError}</span>
+			{#if attachedConflict}
+				{@const conflictVolumeId = attachedConflict.volumeId}
+				<Button
+					variant="outline"
+					size="sm"
+					class="h-6 shrink-0 gap-1.5 px-2 text-xs"
+					onclick={() => detach(conflictVolumeId)}
+					disabled={detachingVolumeIds.includes(conflictVolumeId)}
+				>
+					<Unlink class="h-3 w-3" />
+					{detachingVolumeIds.includes(conflictVolumeId)
+						? 'Detaching...'
+						: `Detach from ${attachedConflict.vmName ?? 'VM'}`}
+				</Button>
+			{/if}
 		</div>
 	{/if}
 

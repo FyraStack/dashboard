@@ -433,8 +433,11 @@
 	async function startServer() {
 		starting = true;
 		try {
-			await startVm({ vmId });
+			const result = await startVm({ vmId });
 			requestServerStatusRefresh();
+			if (!result.ok) {
+				toast.error(result.error.message);
+			}
 		} catch (error) {
 			toast.error(getErrorMessage(error, 'Failed to start server'));
 		} finally {

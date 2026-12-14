@@ -1,5 +1,10 @@
 import { and, eq, gt, inArray } from 'drizzle-orm';
-import { type TotpResetChoice, totpResetChoices } from 'stack-shared/auth';
+import {
+	type TotpResetChoice,
+	type TotpResetEmailUnverifiedError,
+	totpResetChoices
+} from 'stack-shared/auth';
+import { err, ok, type Result } from 'stack-shared/result';
 import type { Context } from '#lib/server/context.js';
 import { account, twoFactor, user, verification } from '#lib/server/db/auth.schema.js';
 import type { Database } from '#lib/server/db/index.js';
@@ -150,13 +155,20 @@ export async function verifyTotpResetCode(db: Database, userId: string, code: st
 	});
 }
 
-export async function requireTotpResetGrant(db: Database, userId: string) {
+export async function checkTotpResetGrant(
+	db: Database,
+	userId: string
+): Promise<Result<void, TotpResetEmailUnverifiedError>> {
 	await requireLegacyTotp(db, userId);
 
 	const grant = await findVerification(db, verificationIdentifiers.totpResetGrant(userId));
 	if (!grant) {
-		error(400, 'Verify your email before changing two-factor authentication.');
+		return err({
+			code: 'email_not_verified',
+			message: 'Verify your email before changing two-factor authentication.'
+		});
 	}
+	return ok();
 }
 
 export async function clearTotpResetGrant(db: Database, userId: string) {

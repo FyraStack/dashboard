@@ -1,5 +1,10 @@
 <script lang="ts">
-	import type { VerificationMethod } from 'stack-shared/auth';
+	import type {
+		VerificationCodeCooldownError,
+		VerificationError,
+		VerificationMethod
+	} from 'stack-shared/auth';
+	import type { Result } from 'stack-shared/result';
 	import { type Snippet, untrack } from 'svelte';
 	import { authClient } from '#lib/auth-client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -13,7 +18,7 @@
 
 	interface Props {
 		children?: Snippet;
-		confirm: (code: string) => Promise<void>;
+		confirm: (code: string) => Promise<Result<unknown, VerificationError>>;
 		description: string;
 		destructive?: boolean;
 		emailHint?: string;
@@ -21,7 +26,7 @@
 		method: VerificationMethod;
 		open?: boolean;
 		passkeySubmitLabel?: string;
-		sendCode?: () => Promise<void>;
+		sendCode?: () => Promise<Result<unknown, VerificationCodeCooldownError>>;
 		submitLabel: string;
 		submittingLabel: string;
 		title: string;
@@ -63,8 +68,11 @@
 		sending = true;
 		errorMessage = '';
 		try {
-			await sendCode();
-			codeSent = true;
+			const result = await sendCode();
+			codeSent = result.ok;
+			if (!result.ok) {
+				errorMessage = result.error.message;
+			}
 		} catch (err) {
 			codeSent = false;
 			errorMessage = getErrorMessage(err, 'Failed to send verification code.');
@@ -87,7 +95,11 @@
 					return;
 				}
 			}
-			await confirm(method === 'passkey' ? '' : digits);
+			const result = await confirm(method === 'passkey' ? '' : digits);
+			if (!result.ok) {
+				errorMessage = result.error.message;
+				return;
+			}
 			open = false;
 		} catch (err) {
 			errorMessage = getErrorMessage(err, failureMessage);

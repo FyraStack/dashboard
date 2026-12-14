@@ -1,6 +1,8 @@
 import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { MetricsTimeframe } from 'stack-shared/compute';
+import type { StackError } from 'stack-shared/errors';
 import { isValidPtrHostname } from 'stack-shared/ptr';
+import { err, ok, type Result } from 'stack-shared/result';
 import { findPlanDowngrades } from 'stack-shared/vm-plans';
 import { toServerStatus } from 'stack-shared/vm-status';
 import { requireProjectAccess, requireUser } from '#lib/server/auth-context.js';
@@ -9,7 +11,11 @@ import { findLiveVm } from '#lib/server/backends/proxmox/index.js';
 import { VmResizeError } from '#lib/server/backends/types.js';
 import { runInBackground } from '#lib/server/background.js';
 import { isBillingConfigured } from '#lib/server/billing/autumn.js';
-import { requireProjectBillingActive } from '#lib/server/billing/state.js';
+import {
+	type BillingInactiveError,
+	checkProjectBillingActive,
+	requireProjectBillingActive
+} from '#lib/server/billing/state.js';
 import type { Database } from '#lib/server/db/index.js';
 import { ipamAllocations, vms, vmTypes } from '#lib/server/db/schema.js';
 import { error } from '#lib/server/http.js';
@@ -17,10 +23,11 @@ import { withIdempotency } from '#lib/server/idempotency.js';
 import { instrument, timingLog } from '#lib/server/observability.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import {
-	assertMutable,
-	assertPowerable,
+	checkMutable,
+	checkPowerable,
 	requireAccessibleVm,
-	requireVmAccess
+	requireVmAccess,
+	type VmNotReadyError
 } from '#lib/server/vm-access.js';
 import { queueVmDeletion } from '#lib/server/vm-deletion.js';
 import { provisionRequestedVm, type RequestedVm } from '#lib/server/vm-provisioning.js';
@@ -286,8 +293,8 @@ export async function getVm(params: GetVmInput) {
 		if (live.status === 'running') {
 			refreshVmNetworkInterfaces(db, row);
 		}
-	} catch (err) {
-		console.warn(`Failed to load live VM state for ${row.id}`, err);
+	} catch (cause) {
+		console.warn(`Failed to load live VM state for ${row.id}`, cause);
 	}
 
 	if (live) {
@@ -340,8 +347,8 @@ export async function getVmMetricsHistory(params: GetVmMetricsHistoryInput) {
 			duration_ms: Math.round((performance.now() - started) * 100) / 100
 		});
 		return samples;
-	} catch (err) {
-		console.warn(`Failed to load VM metrics history for ${row.id}`, err);
+	} catch (cause) {
+		console.warn(`Failed to load VM metrics history for ${row.id}`, cause);
 		timingLog('remote.vms.getVmMetricsHistory.error', {
 			'vm.id': params.vmId,
 			duration_ms: Math.round((performance.now() - started) * 100) / 100
@@ -375,8 +382,8 @@ export async function listVmStatuses(params: ListVmStatusesInput) {
 		liveVms = await instrument('remote.vms.listVmStatuses.backend', () => proxmox().listVms(), {
 			'vm.status.project_active_count': rows.length
 		});
-	} catch (err) {
-		console.warn('Failed to load live Proxmox VM statuses', err);
+	} catch (cause) {
+		console.warn('Failed to load live Proxmox VM statuses', cause);
 	}
 
 	const assignedIps = await getAssignedIps(
@@ -417,40 +424,50 @@ export interface CreateVmInput extends RequestedVm {
 	idempotencyKey: string;
 }
 
-export async function createVm(params: CreateVmInput) {
+type CreatedVm = Awaited<ReturnType<typeof provisionRequestedVm>>['created'];
+
+export async function createVm(
+	params: CreateVmInput
+): Promise<Result<CreatedVm, BillingInactiveError>> {
 	const { db, user } = requireUser();
 	await requireProjectAccess(db, user.id, params.projectId, 'read_write');
-	const { billingExempt } = await requireProjectBillingActive(params.projectId);
+	const billing = await checkProjectBillingActive(params.projectId);
+	if (!billing.ok) {
+		return billing;
+	}
+	const { billingExempt } = billing.value;
 
 	const sshKeyIds = params.sshKeyIds ?? [];
 	const userId = user.id;
 	const { idempotencyKey, ...operationArgs } = params;
-	return withIdempotency(
-		db,
-		{
-			key: idempotencyKey,
-			operation: 'vms.createVm',
-			args: { ...operationArgs, userId, sshKeyIds: [...sshKeyIds].sort() }
-		},
-		async () => {
-			const { created, sshKeyCount } = await provisionRequestedVm(db, params, {
-				billingExempt,
-				keyOwnerId: userId,
-				userId
-			});
-			captureServerEvent(
-				'vm_created',
-				{
-					vm_type_id: params.vmTypeId,
-					networking_mode: params.networkingMode ?? 'both',
-					image_id: params.imageId,
-					ssh_key_count: sshKeyCount,
-					billing_exempt: billingExempt
-				},
-				{ projectId: params.projectId }
-			);
-			return created;
-		}
+	return ok(
+		await withIdempotency(
+			db,
+			{
+				key: idempotencyKey,
+				operation: 'vms.createVm',
+				args: { ...operationArgs, userId, sshKeyIds: [...sshKeyIds].sort() }
+			},
+			async () => {
+				const { created, sshKeyCount } = await provisionRequestedVm(db, params, {
+					billingExempt,
+					keyOwnerId: userId,
+					userId
+				});
+				captureServerEvent(
+					'vm_created',
+					{
+						vm_type_id: params.vmTypeId,
+						networking_mode: params.networkingMode ?? 'both',
+						image_id: params.imageId,
+						ssh_key_count: sshKeyCount,
+						billing_exempt: billingExempt
+					},
+					{ projectId: params.projectId }
+				);
+				return created;
+			}
+		)
 	);
 }
 
@@ -460,10 +477,15 @@ export interface RenameVmInput {
 	vmId: string;
 }
 
-export async function renameVm(params: RenameVmInput) {
+export async function renameVm(
+	params: RenameVmInput
+): Promise<Result<{ id: string; name: string }, VmNotReadyError>> {
 	const { db, user } = requireUser();
 	const row = await requireAccessibleVm(db, user, params.vmId, 'read_write');
-	assertMutable(row);
+	const ready = checkMutable(row);
+	if (!ready.ok) {
+		return ready;
+	}
 
 	const name = params.name.trim();
 	if (!name) {
@@ -483,7 +505,7 @@ export async function renameVm(params: RenameVmInput) {
 		{ vm_id: row.id, hostname_updated: params.updateHostname },
 		{ projectId: row.ownerProjectId }
 	);
-	return { id: row.id, name };
+	return ok({ id: row.id, name });
 }
 
 export interface DeleteVmInput {
@@ -510,10 +532,13 @@ export interface PowerVmInput {
 	vmId: string;
 }
 
-export async function powerVm(params: PowerVmInput) {
+export async function powerVm(params: PowerVmInput): Promise<Result<void, VmNotReadyError>> {
 	const { db, user } = requireUser();
 	const row = await requireAccessibleVm(db, user, params.vmId, 'read_write');
-	assertPowerable(row);
+	const ready = checkPowerable(row);
+	if (!ready.ok) {
+		return ready;
+	}
 	if (row.ownerProjectId && (params.action === 'startVm' || params.action === 'rebootVm')) {
 		await requireProjectBillingActive(row.ownerProjectId);
 	}
@@ -524,6 +549,7 @@ export async function powerVm(params: PowerVmInput) {
 		{ vm_id: row.id, action: params.action },
 		{ projectId: row.ownerProjectId }
 	);
+	return ok();
 }
 
 export interface ResizeVmInput {
@@ -531,10 +557,19 @@ export interface ResizeVmInput {
 	vmTypeId: string;
 }
 
-export async function resizeVm(params: ResizeVmInput) {
+export type AlreadyOnPlanError = StackError<'already_on_plan'>;
+
+export type ResizeVmError = VmNotReadyError | AlreadyOnPlanError;
+
+export async function resizeVm(
+	params: ResizeVmInput
+): Promise<Result<{ id: string; vmTypeId: string }, ResizeVmError>> {
 	const { db, user } = requireUser();
 	const row = await requireAccessibleVm(db, user, params.vmId, 'read_write');
-	assertMutable(row);
+	const ready = checkMutable(row);
+	if (!ready.ok) {
+		return ready;
+	}
 	if (row.ownerProjectId) {
 		await requireProjectBillingActive(row.ownerProjectId);
 	}
@@ -544,7 +579,10 @@ export async function resizeVm(params: ResizeVmInput) {
 		error(400, `VM type "${params.vmTypeId}" not found`);
 	}
 	if (target.id === row.vmTypeId) {
-		error(400, `VM is already on plan "${target.name}"`);
+		return err({
+			code: 'already_on_plan',
+			message: `VM is already on plan "${target.name}"`
+		});
 	}
 	if (isBillingConfigured() && !target.autumnFeatureId) {
 		error(400, `VM type "${target.name}" is missing an Autumn feature ID`);
@@ -566,11 +604,11 @@ export async function resizeVm(params: ResizeVmInput) {
 			},
 			row.proxmoxId ?? undefined
 		);
-	} catch (err) {
-		if (err instanceof VmResizeError) {
-			error(400, err.message);
+	} catch (cause) {
+		if (cause instanceof VmResizeError) {
+			error(400, cause.message);
 		}
-		throw err;
+		throw cause;
 	}
 
 	await db.update(vms).set({ vmTypeId: target.id }).where(eq(vms.id, row.id));
@@ -580,5 +618,5 @@ export async function resizeVm(params: ResizeVmInput) {
 		{ projectId: row.ownerProjectId }
 	);
 
-	return { id: row.id, vmTypeId: target.id };
+	return ok({ id: row.id, vmTypeId: target.id });
 }

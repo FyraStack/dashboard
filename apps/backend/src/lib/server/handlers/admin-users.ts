@@ -1,5 +1,10 @@
 import { and, asc, count, desc, eq, ne } from 'drizzle-orm';
-import type { VerificationMethod } from 'stack-shared/auth';
+import type {
+	VerificationAttemptsExceededError,
+	VerificationMethod,
+	VerificationMethodMismatchError
+} from 'stack-shared/auth';
+import { ok, type Result } from 'stack-shared/result';
 import AdminUserDeletionCodeEmail from '#lib/emails/admin-user-deletion-code.svelte';
 import {
 	beginAdminVerification,
@@ -334,18 +339,34 @@ export async function beginDeleteUser(params: BeginDeleteUserInput) {
 	return { method, email: adminUser.email, targetEmail: target.email, targetName: target.name };
 }
 
-export async function deleteUserWithVerification(params: DeleteUserWithVerificationInput) {
+export async function deleteUserWithVerification(
+	params: DeleteUserWithVerificationInput
+): Promise<
+	Result<
+		{ userId: string; email: string },
+		VerificationMethodMismatchError | VerificationAttemptsExceededError
+	>
+> {
 	const { db, user: adminUser } = await requireAdminUser();
 	const target = await assertCanDeleteUser(db, adminUser.id, params.userId);
 
-	await consumeAdminVerification(db, adminUser.id, params.userId, params.method, params.code);
+	const verified = await consumeAdminVerification(
+		db,
+		adminUser.id,
+		params.userId,
+		params.method,
+		params.code
+	);
+	if (!verified.ok) {
+		return verified;
+	}
 	await deleteUserData(db, params.userId);
 	captureServerEvent('admin_user_deleted', {
 		target_user_id: params.userId,
 		verification_method: params.method
 	});
 
-	return { userId: params.userId, email: target.email };
+	return ok({ userId: params.userId, email: target.email });
 }
 
 export async function getUserResources(params: GetUserResourcesInput) {

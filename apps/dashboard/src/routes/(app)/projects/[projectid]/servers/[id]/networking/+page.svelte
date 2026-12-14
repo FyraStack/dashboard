@@ -102,7 +102,11 @@
 				address,
 				value: value.trim()
 			});
-			applyResult(allocationId, address, result);
+			if (!result.ok) {
+				toast.error(result.error.message);
+				return;
+			}
+			applyResult(allocationId, address, result.value);
 			editingKey = null;
 		} catch (err) {
 			toast.error(getErrorMessage(err, 'Failed to update reverse DNS'));
@@ -188,7 +192,11 @@
 					address: record.address,
 					value: ''
 				});
-				applyResult(allocation.id, record.address, result);
+				if (!result.ok) {
+					toast.error(result.error.message);
+					return;
+				}
+				applyResult(allocation.id, record.address, result.value);
 			}
 			for (const entry of kept) {
 				const unchanged =
@@ -208,7 +216,11 @@
 						address: entry.originalAddress,
 						value: ''
 					});
-					applyResult(allocation.id, entry.originalAddress, result);
+					if (!result.ok) {
+						toast.error(result.error.message);
+						return;
+					}
+					applyResult(allocation.id, entry.originalAddress, result.value);
 				}
 				const result = await setVmPtrRecord({
 					vmId: data.serverId,
@@ -216,7 +228,11 @@
 					address: entry.address,
 					value: entry.value.trim()
 				});
-				applyResult(allocation.id, entry.address, result);
+				if (!result.ok) {
+					toast.error(result.error.message);
+					return;
+				}
+				applyResult(allocation.id, entry.address, result.value);
 			}
 			subnetDialogOpen = false;
 		} catch (err) {

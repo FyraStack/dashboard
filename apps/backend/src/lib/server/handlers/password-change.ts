@@ -1,5 +1,10 @@
 import { and, eq } from 'drizzle-orm';
-import type { VerificationMethod } from 'stack-shared/auth';
+import type {
+	VerificationAttemptsExceededError,
+	VerificationCodeCooldownError,
+	VerificationMethod
+} from 'stack-shared/auth';
+import { ok, type Result } from 'stack-shared/result';
 import PasswordChangeCodeEmail from '#lib/emails/password-change-code.svelte';
 import { initAuth } from '#lib/server/auth.js';
 import { requireUser } from '#lib/server/auth-context.js';
@@ -90,14 +95,22 @@ async function changeOwnPassword(db: Database, userId: string, passwords: Passwo
 		: await changePasswordOauth(passwords.newPassword);
 }
 
+type PasswordChangeResult = Promise<
+	Result<{ setCookie: string[] }, VerificationAttemptsExceededError>
+>;
+
 async function confirmPasswordChange(
 	method: VerificationMethod,
 	passwords: Passwords,
-	prove: (user: AppUser, db: Database) => Promise<Proof>
-) {
+	prove: (user: AppUser, db: Database) => Promise<Result<Proof, VerificationAttemptsExceededError>>
+): PasswordChangeResult {
 	const { db, user } = requireUser();
 
-	const proof = await prove(user, db);
+	const proved = await prove(user, db);
+	if (!proved.ok) {
+		return proved;
+	}
+	const proof = proved.value;
 	let passwordCookies: string[];
 	try {
 		passwordCookies = await changeOwnPassword(db, user.id, passwords);
@@ -107,16 +120,22 @@ async function confirmPasswordChange(
 	}
 	captureServerEvent('password_changed', { verification_method: method });
 
-	return { setCookie: [...proof.cookies, ...passwordCookies] };
+	return ok({ setCookie: [...proof.cookies, ...passwordCookies] });
 }
 
-export async function sendPasswordChangeCode() {
+export async function sendPasswordChangeCode(): Promise<
+	Result<void, VerificationCodeCooldownError>
+> {
 	const { db, user } = requireUser();
 
-	const code = await issueFreshVerificationCode(
+	const issued = await issueFreshVerificationCode(
 		db,
 		verificationIdentifiers.passwordChangeCode(user.id)
 	);
+	if (!issued.ok) {
+		return issued;
+	}
+	const code = issued.value;
 
 	await sendRenderedEmail({
 		component: PasswordChangeCodeEmail,
@@ -124,6 +143,7 @@ export async function sendPasswordChangeCode() {
 		subject: 'Confirm your Stack password change',
 		to: user.email
 	});
+	return ok();
 }
 
 export function hasPassword() {
@@ -131,29 +151,41 @@ export function hasPassword() {
 	return hasCredentialPassword(db, user.id);
 }
 
-export function confirmPasswordChangeWithEmail(params: ConfirmPasswordChangeWithEmailInput) {
+export function confirmPasswordChangeWithEmail(
+	params: ConfirmPasswordChangeWithEmailInput
+): PasswordChangeResult {
 	return confirmPasswordChange('email', params, async (user, db) => {
-		const code = await withStepUpAttemptLimit(db, user.id, () =>
+		const consumed = await withStepUpAttemptLimit(db, user.id, () =>
 			consumeVerificationCode(db, verificationIdentifiers.passwordChangeCode(user.id), params.code)
 		);
-		return { cookies: [], restore: () => restoreVerification(db, code) };
+		if (!consumed.ok) {
+			return consumed;
+		}
+		return ok({ cookies: [], restore: () => restoreVerification(db, consumed.value) });
 	});
 }
 
-export function confirmPasswordChangeWithTotp(params: ConfirmPasswordChangeWithTotpInput) {
+export function confirmPasswordChangeWithTotp(
+	params: ConfirmPasswordChangeWithTotpInput
+): PasswordChangeResult {
 	return confirmPasswordChange('totp', params, async (user, db) => {
 		const verified = await verifyTotpCode(db, user.id, params.code);
-		return { cookies: verified.headers.getSetCookie() };
+		if (!verified.ok) {
+			return verified;
+		}
+		return ok({ cookies: verified.value.headers.getSetCookie() });
 	});
 }
 
-export function confirmPasswordChangeWithPasskey(params: ConfirmPasswordChangeWithPasskeyInput) {
+export function confirmPasswordChangeWithPasskey(
+	params: ConfirmPasswordChangeWithPasskeyInput
+): PasswordChangeResult {
 	return confirmPasswordChange('passkey', params, async (user, db) => {
 		const proof = await consumeProof(
 			db,
 			verificationIdentifiers.passwordChangePasskey(user.id),
 			'Verify with your passkey before changing your password.'
 		);
-		return { cookies: [], restore: () => restoreVerification(db, proof) };
+		return ok({ cookies: [], restore: () => restoreVerification(db, proof) });
 	});
 }

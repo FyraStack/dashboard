@@ -59,7 +59,7 @@
 		submitting = true;
 		formError = '';
 		try {
-			const { id } = await createTicket({
+			const result = await createTicket({
 				projectId: ticketProject?.id ?? null,
 				vmId: serverId || null,
 				category,
@@ -67,7 +67,12 @@
 				body,
 				attachmentIds: await uploadAttachments(attachments)
 			});
-			await goto(supportHref(id, { projectId: ticketProject?.id }), {
+			if (!result.ok) {
+				formError = result.error.message;
+				submitting = false;
+				return;
+			}
+			await goto(supportHref(result.value.id, { projectId: ticketProject?.id }), {
 				invalidate: [dependencies.support.tickets]
 			});
 		} catch (err) {

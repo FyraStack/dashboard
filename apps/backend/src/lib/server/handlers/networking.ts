@@ -70,6 +70,8 @@ export async function setVmPtrRecord(input: SetVmPtrRecordInput) {
 		address,
 		input.value
 	);
-	captureServerEvent('vm_ptr_record_set', { vm_id: input.vmId });
+	if (result.ok) {
+		captureServerEvent('vm_ptr_record_set', { vm_id: input.vmId });
+	}
 	return result;
 }

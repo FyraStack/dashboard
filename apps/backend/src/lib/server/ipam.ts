@@ -1,7 +1,9 @@
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import { Address4, Address6 } from 'ip-address';
 import type { NetworkingMode } from 'stack-shared/compute';
+import type { FieldError } from 'stack-shared/errors';
 import { isValidPtrHostname } from 'stack-shared/ptr';
+import { err, ok, type Result } from 'stack-shared/result';
 import type { initDrizzle } from '#lib/server/db/index.js';
 import { ipamAllocations, ipamPrefixes, vms } from '#lib/server/db/schema.js';
 import { error } from '#lib/server/http.js';
@@ -26,6 +28,11 @@ export interface IpamPrefixInput {
 	whitelistEnd?: string | null;
 	whitelistStart?: string | null;
 }
+
+export type IpamPrefixFieldError = FieldError<
+	'whitelistStart' | 'whitelistEnd',
+	'whitelist_outside_prefix' | 'whitelist_range_inverted'
+>;
 
 type IpamPrefixWithStats = IpamPrefix & {
 	allocated: number;
@@ -81,14 +88,14 @@ const allocationKindLabels: Record<AllocationKind, string> = {
 
 const UNIQUE_VIOLATION_CODE = '23505';
 
-function uniqueViolation(err: unknown): boolean {
-	if (typeof err !== 'object' || err === null) {
+function uniqueViolation(cause: unknown): boolean {
+	if (typeof cause !== 'object' || cause === null) {
 		return false;
 	}
-	if ('code' in err && err.code === UNIQUE_VIOLATION_CODE) {
+	if ('code' in cause && cause.code === UNIQUE_VIOLATION_CODE) {
 		return true;
 	}
-	return 'cause' in err && uniqueViolation(err.cause);
+	return 'cause' in cause && uniqueViolation(cause.cause);
 }
 
 export function generateMacAddress() {
@@ -219,33 +226,51 @@ function normalizeWhitelist(
 	range: AddressRange,
 	rawStart: string | null | undefined,
 	rawEnd: string | null | undefined
-) {
+): Result<{ whitelistStart: string | null; whitelistEnd: string | null }, IpamPrefixFieldError> {
 	const whitelistStart = rawStart?.trim() || null;
 	const whitelistEnd = rawEnd?.trim() || null;
 	if (!(whitelistStart || whitelistEnd)) {
-		return { whitelistStart, whitelistEnd };
+		return ok({ whitelistStart, whitelistEnd });
 	}
 
 	const defaults = defaultWhitelistBounds(range);
 	const startValue = whitelistStart ? parseAddress(family, whitelistStart) : defaults.first;
 	const endValue = whitelistEnd ? parseAddress(family, whitelistEnd) : defaults.last;
 	if (startValue < range.start || startValue > range.end) {
-		error(400, 'Whitelist start must be inside the prefix');
+		return err({
+			code: 'whitelist_outside_prefix',
+			field: 'whitelistStart',
+			message: 'Whitelist start must be inside the prefix'
+		});
 	}
 	if (endValue < range.start || endValue > range.end) {
-		error(400, 'Whitelist end must be inside the prefix');
+		return err({
+			code: 'whitelist_outside_prefix',
+			field: 'whitelistEnd',
+			message: 'Whitelist end must be inside the prefix'
+		});
 	}
 	if (startValue > endValue) {
-		error(400, 'Whitelist start must be <= whitelist end');
+		return err({
+			code: 'whitelist_range_inverted',
+			field: 'whitelistEnd',
+			message: 'Whitelist start must be <= whitelist end'
+		});
 	}
 
-	return {
+	return ok({
 		whitelistStart: formatAddress(family, startValue),
 		whitelistEnd: formatAddress(family, endValue)
-	};
+	});
 }
 
-export function normalizeIpamPrefixInput(input: IpamPrefixInput) {
+export type NormalizedIpamPrefixInput = Required<
+	Omit<typeof ipamPrefixes.$inferInsert, 'id' | 'createdAt'>
+>;
+
+export function normalizeIpamPrefixInput(
+	input: IpamPrefixInput
+): Result<NormalizedIpamPrefixInput, IpamPrefixFieldError> {
 	const normalized = normalizeCidr(input.cidr.trim());
 	const ipv6UseTransitAddress =
 		normalized.family === 'ipv6' && (input.ipv6UseTransitAddress ?? false);
@@ -256,12 +281,16 @@ export function normalizeIpamPrefixInput(input: IpamPrefixInput) {
 
 	const range = parseCidr(normalized.cidr);
 	const gatewayAddress = normalizeGatewayAddress(normalized.family, range, input.gatewayAddress);
-	const { whitelistStart, whitelistEnd } = normalizeWhitelist(
+	const whitelist = normalizeWhitelist(
 		normalized.family,
 		range,
 		input.whitelistStart,
 		input.whitelistEnd
 	);
+	if (!whitelist.ok) {
+		return whitelist;
+	}
+	const { whitelistStart, whitelistEnd } = whitelist.value;
 
 	const bunnyDnsZone = input.bunnyDnsZone?.trim().replace(TRAILING_DOT, '').toLowerCase() || null;
 	if (bunnyDnsZone && !isValidPtrHostname(bunnyDnsZone)) {
@@ -273,7 +302,7 @@ export function normalizeIpamPrefixInput(input: IpamPrefixInput) {
 		error(400, 'Name is required');
 	}
 
-	return {
+	return ok({
 		name,
 		cidr: normalized.cidr,
 		family: normalized.family,
@@ -283,7 +312,7 @@ export function normalizeIpamPrefixInput(input: IpamPrefixInput) {
 		gatewayAddress,
 		bunnyDnsZone,
 		disabled: input.disabled ?? false
-	};
+	});
 }
 
 function ipv6AllocationPrefixLength(prefix: IpamPrefix) {
@@ -646,11 +675,11 @@ async function createRandomKindAllocation(
 
 		try {
 			return await insertAllocation(tx, kind, vmId, macAddress, selected.prefix, next);
-		} catch (err) {
-			if (uniqueViolation(err)) {
+		} catch (cause) {
+			if (uniqueViolation(cause)) {
 				continue;
 			}
-			throw err;
+			throw cause;
 		}
 	}
 
@@ -697,11 +726,11 @@ async function createLocalAllocation(
 		try {
 			// biome-ignore lint/performance/noAwaitInLoops: retries after a unique-constraint race must run one after another
 			return await createSequentialKindAllocation(tx, kind, vmId, macAddress);
-		} catch (err) {
-			if (uniqueViolation(err)) {
+		} catch (cause) {
+			if (uniqueViolation(cause)) {
 				continue;
 			}
-			throw err;
+			throw cause;
 		}
 	}
 
@@ -786,21 +815,21 @@ export async function allocateVmNetworking(
 		assertIpv6AllocationPair(ipv6TransitAllocation, ipv6PrefixAllocation);
 
 		return allocations;
-	} catch (err) {
+	} catch (cause) {
 		await releaseVmNetworking(db, params.vmId).catch((releaseErr) => {
 			console.warn(
 				`Failed to release networking for VM ${params.vmId} after allocation error`,
 				releaseErr
 			);
 		});
-		throw err;
+		throw cause;
 	}
 }
 
 export async function releaseVmNetworking(db: QueryableDb, vmId: string) {
 	const allocations = await vmAllocations(db, vmId);
-	await deletePtrRecords(db, allocations).catch((err) => {
-		console.warn(`Failed to delete PTR records for VM ${vmId}`, err);
+	await deletePtrRecords(db, allocations).catch((cause) => {
+		console.warn(`Failed to delete PTR records for VM ${vmId}`, cause);
 	});
 	await db.delete(ipamAllocations).where(eq(ipamAllocations.associatedVmId, vmId));
 }
@@ -820,9 +849,9 @@ export async function reconcileOrphanedIpamAllocations(db: QueryableDb, limit = 
 			// biome-ignore lint/performance/noAwaitInLoops: releasing networking updates Bunny DNS records, which must not race between VMs
 			await releaseVmNetworking(db, vmId);
 			released += 1;
-		} catch (err) {
+		} catch (cause) {
 			failed += 1;
-			console.warn(`Failed to reconcile orphaned IPAM allocations for VM ${vmId}`, err);
+			console.warn(`Failed to reconcile orphaned IPAM allocations for VM ${vmId}`, cause);
 		}
 	}
 

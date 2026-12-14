@@ -1,8 +1,10 @@
 import { billingSetupTokenParam } from 'stack-shared/billing';
+import { ok, type Result } from 'stack-shared/result';
 import { projectBillingPath } from 'stack-shared/routes';
 import { requireProjectAccess, requireUser } from '#lib/server/auth-context.js';
 import { purchaseProjectCredits } from '#lib/server/billing/credits.js';
 import {
+	type InvalidDiscountCodeError,
 	openProjectBillingPortal,
 	setupProjectPayment,
 	validateProjectDiscountCode
@@ -81,14 +83,19 @@ export async function purchaseCredits(input: PurchaseCreditsInput) {
 	return { url };
 }
 
-export async function setupProjectBillingPayment(input: SetupProjectBillingPaymentInput) {
+export async function setupProjectBillingPayment(
+	input: SetupProjectBillingPaymentInput
+): Promise<Result<{ url: string }, InvalidDiscountCodeError>> {
 	const { db, user } = requireUser();
 	const { url: requestUrl } = context();
 	await requireProjectAccess(db, user.id, input.projectId, 'owner');
 
 	const discountCode = input.discountCode?.trim();
 	if (discountCode) {
-		await validateProjectDiscountCode(input.projectId, discountCode);
+		const validation = await validateProjectDiscountCode(input.projectId, discountCode);
+		if (!validation.ok) {
+			return validation;
+		}
 	}
 
 	const returnPath = safeReturnPath(input.returnTo, projectBillingPath(input.projectId));
@@ -105,5 +112,5 @@ export async function setupProjectBillingPayment(input: SetupProjectBillingPayme
 		{ projectId: input.projectId }
 	);
 
-	return { url };
+	return ok({ url });
 }

@@ -1,5 +1,7 @@
 import { asc, desc, eq } from 'drizzle-orm';
 import type { defaultIsa } from 'stack-shared/compute';
+import type { StackError } from 'stack-shared/errors';
+import { err, ok, type Result } from 'stack-shared/result';
 import { requireAdminUser, requireUser } from '#lib/server/auth-context.js';
 import { vmTypes } from '#lib/server/db/schema.js';
 import { error } from '#lib/server/http.js';
@@ -26,6 +28,10 @@ export interface ReorderVmTypesInput {
 export interface DeleteVmTypeInput {
 	vmTypeId: string;
 }
+
+export type OrderOutOfDateError = StackError<'order_out_of_date'>;
+
+export type VmTypeInUseError = StackError<'vm_type_in_use'>;
 
 function normalizeAutumnFeatureId(value: string) {
 	return value.trim() || null;
@@ -98,7 +104,9 @@ export async function updateVmType(params: UpdateVmTypeInput) {
 	await db.update(vmTypes).set(updates).where(eq(vmTypes.id, params.vmTypeId));
 }
 
-export async function reorderVmTypes(params: ReorderVmTypesInput) {
+export async function reorderVmTypes(
+	params: ReorderVmTypesInput
+): Promise<Result<void, OrderOutOfDateError>> {
 	const { db } = await requireAdminUser();
 
 	const rows = await db.query.vmTypes.findMany({ columns: { id: true } });
@@ -109,7 +117,10 @@ export async function reorderVmTypes(params: ReorderVmTypesInput) {
 		requestedIds.size !== existingIds.size ||
 		params.vmTypeIds.some((id) => !existingIds.has(id))
 	) {
-		error(400, 'VM type order is out of date, refresh and try again');
+		return err({
+			code: 'order_out_of_date',
+			message: 'VM type order is out of date, refresh and try again'
+		});
 	}
 
 	await Promise.all(
@@ -117,9 +128,12 @@ export async function reorderVmTypes(params: ReorderVmTypesInput) {
 			db.update(vmTypes).set({ sortOrder: index }).where(eq(vmTypes.id, id))
 		)
 	);
+	return ok();
 }
 
-export async function deleteVmType(params: DeleteVmTypeInput) {
+export async function deleteVmType(
+	params: DeleteVmTypeInput
+): Promise<Result<void, VmTypeInUseError>> {
 	const { db } = await requireAdminUser();
 
 	const existing = await db.query.vmTypes.findFirst({
@@ -132,6 +146,10 @@ export async function deleteVmType(params: DeleteVmTypeInput) {
 	try {
 		await db.delete(vmTypes).where(eq(vmTypes.id, params.vmTypeId));
 	} catch {
-		error(409, 'Cannot delete a VM type that is in use by existing VMs');
+		return err({
+			code: 'vm_type_in_use',
+			message: 'Cannot delete a VM type that is in use by existing VMs'
+		});
 	}
+	return ok();
 }

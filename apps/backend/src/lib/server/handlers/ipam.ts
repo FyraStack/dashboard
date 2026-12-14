@@ -1,8 +1,13 @@
 import { eq } from 'drizzle-orm';
+import { ok, type Result } from 'stack-shared/result';
 import { requireAdminUser } from '#lib/server/auth-context.js';
 import { ipamAllocations, ipamPrefixes } from '#lib/server/db/schema.js';
 import { error } from '#lib/server/http.js';
-import { listIpamPrefixesWithStats, normalizeIpamPrefixInput } from '#lib/server/ipam.js';
+import {
+	type IpamPrefixFieldError,
+	listIpamPrefixesWithStats,
+	normalizeIpamPrefixInput
+} from '#lib/server/ipam.js';
 import { getIpamPtrDefaults, saveIpamPtrDefaults } from '#lib/server/ptr-records.js';
 
 export interface CreateIpamPrefixInput {
@@ -39,15 +44,24 @@ export async function listIpamPrefixes() {
 	return listIpamPrefixesWithStats(db);
 }
 
-export async function createIpamPrefix(params: CreateIpamPrefixInput) {
+type IpamPrefixRow = typeof ipamPrefixes.$inferSelect;
+
+export async function createIpamPrefix(
+	params: CreateIpamPrefixInput
+): Promise<Result<IpamPrefixRow, IpamPrefixFieldError>> {
 	const { db } = await requireAdminUser();
 	const normalized = normalizeIpamPrefixInput(params);
+	if (!normalized.ok) {
+		return normalized;
+	}
 
-	const [inserted] = await db.insert(ipamPrefixes).values(normalized).returning();
-	return inserted;
+	const [inserted] = await db.insert(ipamPrefixes).values(normalized.value).returning();
+	return ok(inserted);
 }
 
-export async function updateIpamPrefix(params: UpdateIpamPrefixInput) {
+export async function updateIpamPrefix(
+	params: UpdateIpamPrefixInput
+): Promise<Result<IpamPrefixRow, IpamPrefixFieldError>> {
 	const { db } = await requireAdminUser();
 	const existing = await db.query.ipamPrefixes.findFirst({
 		where: eq(ipamPrefixes.id, params.prefixId)
@@ -56,7 +70,11 @@ export async function updateIpamPrefix(params: UpdateIpamPrefixInput) {
 		error(404, 'IPAM prefix not found');
 	}
 
-	const normalized = normalizeIpamPrefixInput(params);
+	const result = normalizeIpamPrefixInput(params);
+	if (!result.ok) {
+		return result;
+	}
+	const normalized = result.value;
 
 	if (existing.ipv6UseTransitAddress !== normalized.ipv6UseTransitAddress) {
 		const allocation = await db.query.ipamAllocations.findFirst({
@@ -73,7 +91,7 @@ export async function updateIpamPrefix(params: UpdateIpamPrefixInput) {
 		.where(eq(ipamPrefixes.id, params.prefixId))
 		.returning();
 
-	return updated;
+	return ok(updated);
 }
 
 export async function setIpamPrefixDisabled(params: SetIpamPrefixDisabledInput) {

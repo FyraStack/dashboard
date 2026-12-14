@@ -1,5 +1,10 @@
 import { and, eq, gt, sql } from 'drizzle-orm';
+import type {
+	VerificationAttemptsExceededError,
+	VerificationCodeCooldownError
+} from 'stack-shared/auth';
 import { sha256Hex } from 'stack-shared/hash';
+import { err, ok, type Result } from 'stack-shared/result';
 import { ulid } from 'ulid';
 import { verification } from '#lib/server/db/auth.schema.js';
 import type { Database } from '#lib/server/db/index.js';
@@ -135,12 +140,18 @@ export async function issueVerificationCode(
 	return code;
 }
 
-export async function issueFreshVerificationCode(db: Database, identifier: string) {
+export async function issueFreshVerificationCode(
+	db: Database,
+	identifier: string
+): Promise<Result<string, VerificationCodeCooldownError>> {
 	const code = await issueVerificationCode(db, identifier);
 	if (!code) {
-		error(429, 'A code was sent recently. Check your email or wait a minute to request another.');
+		return err({
+			code: 'code_recently_sent',
+			message: 'A code was sent recently. Check your email or wait a minute to request another.'
+		});
 	}
-	return code;
+	return ok(code);
 }
 
 export async function consumeVerification(
@@ -220,7 +231,10 @@ export async function consumeProof(db: Database, identifier: string, missingMess
 	return proof;
 }
 
-async function reserveStepUpAttempt(db: Database, userId: string) {
+async function reserveStepUpAttempt(
+	db: Database,
+	userId: string
+): Promise<Result<void, VerificationAttemptsExceededError>> {
 	const identifier = verificationIdentifiers.stepUpAttempts(userId);
 	const now = new Date();
 
@@ -256,19 +270,26 @@ async function reserveStepUpAttempt(db: Database, userId: string) {
 	});
 
 	if (!allowed) {
-		error(429, 'Too many verification attempts. Wait 15 minutes and try again.');
+		return err({
+			code: 'too_many_attempts',
+			message: 'Too many verification attempts. Wait 15 minutes and try again.'
+		});
 	}
+	return ok();
 }
 
 export async function withStepUpAttemptLimit<T>(
 	db: Database,
 	userId: string,
 	verify: () => Promise<T>
-): Promise<T> {
-	await reserveStepUpAttempt(db, userId);
+): Promise<Result<T, VerificationAttemptsExceededError>> {
+	const reserved = await reserveStepUpAttempt(db, userId);
+	if (!reserved.ok) {
+		return reserved;
+	}
 	const result = await verify();
 	await clearVerification(db, verificationIdentifiers.stepUpAttempts(userId));
-	return result;
+	return ok(result);
 }
 
 export async function recordPasskeyProofs(db: Database, userId: string, credentialId: string) {

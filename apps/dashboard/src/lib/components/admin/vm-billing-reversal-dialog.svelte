@@ -78,10 +78,15 @@
 				periodEnd: usage.periodEnd,
 				...(note.trim() ? { note: note.trim() } : {})
 			});
-			const amount =
-				result.estimatedAmount === null ? '' : ` (about ${formatUsd(result.estimatedAmount)})`;
-			if (result.syncStatus === 'synced') {
-				toast.success(`Reversed ${result.reversedHours} unit-hours${amount} for ${vm.name}`);
+			if (!result.ok) {
+				toast.info(`${result.error.message} for ${vm.name} in this window.`);
+				open = false;
+				return;
+			}
+			const { estimatedAmount, reversedHours, syncStatus } = result.value;
+			const amount = estimatedAmount === null ? '' : ` (about ${formatUsd(estimatedAmount)})`;
+			if (syncStatus === 'synced') {
+				toast.success(`Reversed ${reversedHours} unit-hours${amount} for ${vm.name}`);
 			} else {
 				toast.warning(
 					`Reversal recorded for ${vm.name}, but the Autumn sync failed. It will retry on the next billing run.`

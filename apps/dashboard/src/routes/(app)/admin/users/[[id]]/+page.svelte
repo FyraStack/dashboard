@@ -371,15 +371,24 @@
 
 	async function confirmDelete(code: string) {
 		if (!deletion) {
-			return;
+			throw new Error('No deletion is in progress.');
 		}
-		await deleteUserWithVerification({
+		const result = await deleteUserWithVerification({
 			userId: deletion.id,
 			method: deletion.method,
 			code
 		});
+		if (!result.ok) {
+			if (result.error.code === 'wrong_verification_method') {
+				const restarted = await beginDeleteUser({ userId: deletion.id });
+				deletion.method = restarted.method;
+			}
+			return result;
+		}
 		closeUser();
 		await invalidate(dependencies.admin.users);
+
+		return result;
 	}
 </script>
 

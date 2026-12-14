@@ -14,9 +14,7 @@ export const disableTwoFactorWithVerification = command(disableTwoFactorParams, 
 	withSetCookie((me) => me.account().disableTwoFactor(input))
 );
 
-export const sendTotpResetCode = command(async () => {
-	await backend((me) => me.twoFactorReset().sendCode());
-});
+export const sendTotpResetCode = command(() => backend((me) => me.twoFactorReset().sendCode()));
 
 const verifyTotpResetParams = type({ code: 'string' });
 

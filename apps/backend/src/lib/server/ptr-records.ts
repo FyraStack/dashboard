@@ -1,4 +1,5 @@
 import { eq, inArray } from 'drizzle-orm';
+import type { StackError } from 'stack-shared/errors';
 import {
 	addressInCidr,
 	applyPtrTemplate,
@@ -6,6 +7,7 @@ import {
 	reverseDnsNameForIp,
 	sameAddress
 } from 'stack-shared/ptr';
+import { err, ok, type Result } from 'stack-shared/result';
 import { BunnyClient, BunnyError, isBunnyConfigured } from '#lib/server/bunny.js';
 import type { initDrizzle } from '#lib/server/db/index.js';
 import { ipamPtrRecords, ipamSettings } from '#lib/server/db/schema.js';
@@ -21,6 +23,13 @@ export interface PtrAllocation {
 	id: string;
 	prefix: string | null;
 	sourcePrefix: { bunnyDnsZone: string | null };
+}
+
+export type PtrAddressTakenError = StackError<'ptr_address_taken'>;
+
+export interface PtrRecordValue {
+	address: string;
+	value: string;
 }
 
 export interface IpamPtrDefaults {
@@ -109,7 +118,7 @@ export async function setPtrRecord(
 	allocation: PtrAllocation,
 	rawAddress: string,
 	rawValue: string
-) {
+): Promise<Result<PtrRecordValue | null, PtrAddressTakenError>> {
 	const address = rawAddress.trim();
 	if (!allocationCoversAddress(allocation, address)) {
 		error(400, `${address} is not part of this allocation`);
@@ -117,7 +126,7 @@ export async function setPtrRecord(
 
 	const value = rawValue.trim().replace(TRAILING_DOT, '').toLowerCase();
 	if (!value) {
-		return clearPtrRecord(db, allocation, address);
+		return ok(await clearPtrRecord(db, allocation, address));
 	}
 
 	if (!isValidPtrHostname(value)) {
@@ -134,18 +143,21 @@ export async function setPtrRecord(
 		where: eq(ipamPtrRecords.address, address)
 	});
 	if (existing && existing.ipamAllocationId !== allocation.id) {
-		error(409, `${address} already has a reverse DNS record on another allocation`);
+		return err({
+			code: 'ptr_address_taken',
+			message: `${address} already has a reverse DNS record on another allocation`
+		});
 	}
 
 	let bunnyRecordId = existing?.bunnyRecordId ?? null;
 	if (bunnyRecordId !== null) {
 		try {
 			await client.updatePtrRecord(zone.Id, bunnyRecordId, recordName, value);
-		} catch (err) {
-			if (err instanceof BunnyError && err.status === 404) {
+		} catch (cause) {
+			if (cause instanceof BunnyError && cause.status === 404) {
 				bunnyRecordId = null;
 			} else {
-				throw err;
+				throw cause;
 			}
 		}
 	}
@@ -166,18 +178,22 @@ export async function setPtrRecord(
 			})
 			.returning();
 
-		return { address: row.address, value: row.value };
-	} catch (err) {
+		return ok({ address: row.address, value: row.value });
+	} catch (cause) {
 		if (createdRecordId !== null) {
 			await client.deleteRecord(zone.Id, createdRecordId).catch((cleanupErr) => {
 				console.warn(`Failed to roll back Bunny PTR record for ${address}`, cleanupErr);
 			});
 		}
-		throw err;
+		throw cause;
 	}
 }
 
-async function clearPtrRecord(db: QueryableDb, allocation: PtrAllocation, address: string) {
+async function clearPtrRecord(
+	db: QueryableDb,
+	allocation: PtrAllocation,
+	address: string
+): Promise<null> {
 	const existing = await db.query.ipamPtrRecords.findFirst({
 		where: eq(ipamPtrRecords.address, address)
 	});
@@ -228,9 +244,14 @@ export async function applyDefaultPtrRecords(db: QueryableDb, allocations: PtrAl
 
 		try {
 			// biome-ignore lint/performance/noAwaitInLoops: db may be a transaction, which cannot run queries concurrently, and Bunny writes are paced one at a time
-			await setPtrRecord(db, allocation, allocation.address, value);
-		} catch (err) {
-			console.warn(`Failed to apply default PTR record for ${allocation.address}`, err);
+			const result = await setPtrRecord(db, allocation, allocation.address, value);
+			if (!result.ok) {
+				console.warn(
+					`Failed to apply default PTR record for ${allocation.address}: ${result.error.message}`
+				);
+			}
+		} catch (cause) {
+			console.warn(`Failed to apply default PTR record for ${allocation.address}`, cause);
 		}
 	}
 }
@@ -270,8 +291,8 @@ export async function deletePtrRecords(db: QueryableDb, allocations: PtrAllocati
 				if (zone) {
 					await client.deleteRecord(zone.Id, row.bunnyRecordId);
 				}
-			} catch (err) {
-				console.warn(`Failed to delete PTR record for ${row.address}`, err);
+			} catch (cause) {
+				console.warn(`Failed to delete PTR record for ${row.address}`, cause);
 			}
 		}
 	}

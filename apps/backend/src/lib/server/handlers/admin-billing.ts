@@ -1,6 +1,12 @@
 import { and, desc, eq, gt, lte } from 'drizzle-orm';
+import type { StackError } from 'stack-shared/errors';
+import { err, ok, type Result } from 'stack-shared/result';
 import { requireAdminUser } from '#lib/server/auth-context.js';
-import { releaseMeterCapHours, syncUsageEvents } from '#lib/server/billing/metering.js';
+import {
+	releaseMeterCapHours,
+	syncUsageEvents,
+	type UsageSyncStatus
+} from '#lib/server/billing/metering.js';
 import { estimatedCost, reversalIdempotencyKey } from '#lib/server/billing/usage.js';
 import { organization } from '#lib/server/db/auth.schema.js';
 import type { Database } from '#lib/server/db/index.js';
@@ -135,7 +141,17 @@ export interface ReverseVmBillingUsageInput {
 	vmId: string;
 }
 
-export async function reverseVmBillingUsage(params: ReverseVmBillingUsageInput) {
+export type AlreadyReversedError = StackError<'already_reversed'>;
+
+export interface VmBillingReversal {
+	estimatedAmount: number | null;
+	reversedHours: number;
+	syncStatus: UsageSyncStatus;
+}
+
+export async function reverseVmBillingUsage(
+	params: ReverseVmBillingUsageInput
+): Promise<Result<VmBillingReversal, AlreadyReversedError>> {
 	const { db } = await requireAdminUser();
 	validateWindow(params.periodStart, params.periodEnd);
 
@@ -201,7 +217,10 @@ export async function reverseVmBillingUsage(params: ReverseVmBillingUsageInput) 
 		.onConflictDoNothing({ target: billingUsageEvents.idempotencyKey })
 		.returning();
 	if (!event) {
-		error(409, 'An identical reversal was already recorded');
+		return err({
+			code: 'already_reversed',
+			message: 'An identical reversal was already recorded'
+		});
 	}
 
 	if (
@@ -220,9 +239,9 @@ export async function reverseVmBillingUsage(params: ReverseVmBillingUsageInput) 
 
 	const [syncStatus] = await syncUsageEvents([event]);
 
-	return {
+	return ok({
 		reversedHours: usage.reversibleHours,
 		estimatedAmount: usage.estimatedAmount,
 		syncStatus
-	};
+	});
 }

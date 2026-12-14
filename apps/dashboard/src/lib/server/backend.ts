@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { type Cookies, error } from '@sveltejs/kit';
 import type { Api } from 'stack-backend';
 import { decodeHttpError } from 'stack-shared/http-error';
+import { ok, type Result } from 'stack-shared/result';
 import { getRequestEvent } from '$app/server';
 
 export type Me = Awaited<ReturnType<Service<Api>['as']>>;
@@ -51,7 +52,7 @@ function requestCaller(): Promise<Me> {
 	return locals.backend;
 }
 
-export async function backend<T>(call: (me: Me) => T | Promise<T>): Promise<Awaited<T>> {
+export async function backend<R>(call: (me: Me) => R): Promise<Awaited<R>> {
 	try {
 		return await call(await requestCaller());
 	} catch (cause) {
@@ -166,9 +167,13 @@ export function applySetCookies(setCookie: readonly string[]) {
 	}
 }
 
-export async function withSetCookie(
-	call: (me: Me) => Promise<{ setCookie: readonly string[] }>
-): Promise<void> {
-	const { setCookie } = await backend(call);
-	applySetCookies(setCookie);
+export async function withSetCookie<E>(
+	call: (me: Me) => Promise<Result<{ setCookie: readonly string[] }, E>>
+): Promise<Result<void, E>> {
+	const result = await backend(call);
+	if (!result.ok) {
+		return result;
+	}
+	applySetCookies(result.value.setCookie);
+	return ok();
 }

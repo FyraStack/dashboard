@@ -100,17 +100,19 @@
 		powerAction = action;
 
 		try {
-			if (action === 'start') {
-				await startVm({ vmId: selectedServer.id });
-			} else if (action === 'shutdown') {
-				await stopVm({ vmId: selectedServer.id });
-			} else if (action === 'restart') {
-				await rebootVm({ vmId: selectedServer.id });
-			} else {
-				await killVm({ vmId: selectedServer.id });
-			}
+			const powerCommand = {
+				start: startVm,
+				shutdown: stopVm,
+				restart: rebootVm,
+				kill: killVm
+			}[action];
+			const result = await powerCommand({ vmId: selectedServer.id });
 			requestServerStatusRefresh();
-			toast.success(powerMessages[action].success);
+			if (result.ok) {
+				toast.success(powerMessages[action].success);
+			} else {
+				toast.error(result.error.message);
+			}
 		} catch (error) {
 			toast.error(getErrorMessage(error, powerMessages[action].error));
 		} finally {

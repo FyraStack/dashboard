@@ -281,18 +281,23 @@
 
 	async function confirmPasswordChange(code: string) {
 		const input = { currentPassword, newPassword };
+		let result: Awaited<ReturnType<typeof confirmPasswordChangeWithEmail>>;
 		if (passwordVerificationMethod === 'passkey') {
-			await confirmPasswordChangeWithPasskey(input);
+			result = await confirmPasswordChangeWithPasskey(input);
 		} else if (passwordVerificationMethod === 'totp') {
-			await confirmPasswordChangeWithTotp({ ...input, code });
+			result = await confirmPasswordChangeWithTotp({ ...input, code });
 		} else {
-			await confirmPasswordChangeWithEmail({ ...input, code });
+			result = await confirmPasswordChangeWithEmail({ ...input, code });
+		}
+		if (!result.ok) {
+			return result;
 		}
 		passwordSaved = true;
 		currentPassword = '';
 		newPassword = '';
 		confirmPassword = '';
 		setTimeout(() => (passwordSaved = false), 1500);
+		return result;
 	}
 
 	async function loadTwoFactorStatus() {
@@ -407,11 +412,15 @@
 		totpDisableError = '';
 		disablingTotp = true;
 		try {
-			await disableTwoFactorWithVerification({
+			const result = await disableTwoFactorWithVerification({
 				password: totpDisablePassword,
 				method: totpDisableMethod,
 				code: totpDisableMethod === 'totp' ? normalizedTotpDisableCode : totpDisableCode
 			});
+			if (!result.ok) {
+				totpDisableError = result.error.message;
+				return;
+			}
 
 			twoFactorEnabled = false;
 			totpDisableDialogOpen = false;
@@ -590,8 +599,12 @@
 
 		try {
 			const result = await idempotent(createApiToken, 'apiTokens.createApiToken', { name });
-			generatedToken = result.token;
-			tokens.push({ id: result.id, name, createdAt: Date.now() });
+			if (!result.ok) {
+				toast.error(result.error.message);
+				return;
+			}
+			generatedToken = result.value.token;
+			tokens.push({ id: result.value.id, name, createdAt: Date.now() });
 		} catch (err) {
 			toast.error(getErrorMessage(err, 'Failed to create API token'));
 		} finally {

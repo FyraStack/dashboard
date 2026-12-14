@@ -38,6 +38,7 @@
 	let editing = $state<IpamPrefix | null>(null);
 	let saving = $state(false);
 	let formError = $state('');
+	let fieldErrors = $state<{ whitelistStart?: string; whitelistEnd?: string }>({});
 	let name = $state('');
 	let cidr = $state('');
 	let whitelistStart = $state('');
@@ -87,6 +88,7 @@
 		disabled = false;
 		ipv6UseTransitAddress = false;
 		formError = '';
+		fieldErrors = {};
 		dialogOpen = true;
 	}
 
@@ -98,6 +100,7 @@
 		gatewayAddress = prefix.gatewayAddress ?? '';
 		bunnyDnsZone = prefix.bunnyDnsZone ?? '';
 		formError = '';
+		fieldErrors = {};
 		dialogOpen = true;
 	}
 
@@ -108,6 +111,7 @@
 
 		saving = true;
 		formError = '';
+		fieldErrors = {};
 
 		const payload = {
 			name: name.trim(),
@@ -121,10 +125,12 @@
 		};
 
 		try {
-			if (editing) {
-				await updateIpamPrefix({ prefixId: editing.id, ...payload });
-			} else {
-				await createIpamPrefix(payload);
+			const result = editing
+				? await updateIpamPrefix({ prefixId: editing.id, ...payload })
+				: await createIpamPrefix(payload);
+			if (!result.ok) {
+				fieldErrors = { [result.error.field]: result.error.message };
+				return;
 			}
 			dialogOpen = false;
 			await invalidate(dependencies.admin.ipamPrefixes);
@@ -383,11 +389,33 @@
 			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				<div class="grid gap-2">
 					<Label for="ipam-whitelist-start">Whitelist Start</Label>
-					<Input id="ipam-whitelist-start" bind:value={whitelistStart} placeholder="optional" />
+					<Input
+						id="ipam-whitelist-start"
+						bind:value={whitelistStart}
+						placeholder="optional"
+						aria-invalid={fieldErrors.whitelistStart ? true : undefined}
+						aria-describedby={fieldErrors.whitelistStart ? 'ipam-whitelist-start-error' : undefined}
+					/>
+					{#if fieldErrors.whitelistStart}
+						<p id="ipam-whitelist-start-error" class="text-xs text-red-400">
+							{fieldErrors.whitelistStart}
+						</p>
+					{/if}
 				</div>
 				<div class="grid gap-2">
 					<Label for="ipam-whitelist-end">Whitelist End</Label>
-					<Input id="ipam-whitelist-end" bind:value={whitelistEnd} placeholder="optional" />
+					<Input
+						id="ipam-whitelist-end"
+						bind:value={whitelistEnd}
+						placeholder="optional"
+						aria-invalid={fieldErrors.whitelistEnd ? true : undefined}
+						aria-describedby={fieldErrors.whitelistEnd ? 'ipam-whitelist-end-error' : undefined}
+					/>
+					{#if fieldErrors.whitelistEnd}
+						<p id="ipam-whitelist-end-error" class="text-xs text-red-400">
+							{fieldErrors.whitelistEnd}
+						</p>
+					{/if}
 				</div>
 			</div>
 			{#if isIpv6Prefix}

@@ -30,6 +30,7 @@
 	let loading = $state(false);
 	let actionError = $state('');
 	let discountCode = $state('');
+	let discountCodeError = $state('');
 
 	const title = $derived(billingReady ? 'Manage billing' : 'Set up billing');
 	const description = $derived(
@@ -46,16 +47,26 @@
 
 		loading = true;
 		actionError = '';
+		discountCodeError = '';
 		try {
+			if (billingReady) {
+				const { url } = await openBillingPortal({ projectId });
+				window.location.href = url;
+				return;
+			}
+
 			const code = discountCode.trim();
-			const result = billingReady
-				? await openBillingPortal({ projectId })
-				: await setupProjectBillingPayment({
-						projectId,
-						returnTo,
-						...(code ? { discountCode: code } : {})
-					});
-			window.location.href = result.url;
+			const result = await setupProjectBillingPayment({
+				projectId,
+				returnTo,
+				...(code ? { discountCode: code } : {})
+			});
+			if (!result.ok) {
+				discountCodeError = result.error.message;
+				loading = false;
+				return;
+			}
+			window.location.href = result.value.url;
 		} catch (err) {
 			actionError = getErrorMessage(err, 'Billing could not be opened. Try again.');
 			loading = false;
@@ -105,8 +116,16 @@
 						autocomplete="off"
 						spellcheck={false}
 						disabled={loading}
+						aria-invalid={discountCodeError ? true : undefined}
+						aria-describedby={discountCodeError ? 'billing-discount-code-error' : undefined}
+						oninput={() => (discountCodeError = '')}
 						class="border-border bg-background text-foreground placeholder:text-muted-foreground"
 					/>
+					{#if discountCodeError}
+						<p id="billing-discount-code-error" class="text-sm text-red-600 dark:text-red-300">
+							{discountCodeError}
+						</p>
+					{/if}
 				</div>
 			{/if}
 		{/if}

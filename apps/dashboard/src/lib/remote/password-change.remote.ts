@@ -2,9 +2,9 @@ import { type } from 'arktype';
 import { backend, withSetCookie } from '#lib/server/backend.js';
 import { command } from '$app/server';
 
-export const sendPasswordChangeCode = command(async () => {
-	await backend((me) => me.account().sendPasswordChangeCode());
-});
+export const sendPasswordChangeCode = command(() =>
+	backend((me) => me.account().sendPasswordChangeCode())
+);
 
 export const hasPassword = command(() => backend((me) => me.account().hasPassword()));
 

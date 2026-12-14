@@ -1,8 +1,12 @@
 import { eq } from 'drizzle-orm';
-import type { VerificationMethod } from 'stack-shared/auth';
+import type {
+	VerificationAttemptsExceededError,
+	VerificationMethod,
+	VerificationMethodMismatchError
+} from 'stack-shared/auth';
+import { err, ok, type Result } from 'stack-shared/result';
 import { passkey, twoFactor } from '#lib/server/db/auth.schema.js';
 import type { Database } from '#lib/server/db/index.js';
-import { error } from '#lib/server/http.js';
 import { verifyTotpCode } from '#lib/server/totp-verification.js';
 import {
 	consumeProof,
@@ -70,10 +74,14 @@ export async function consumeAdminVerification(
 	targetId: string,
 	method: VerificationMethod,
 	code: string | undefined
-) {
+): Promise<Result<void, VerificationMethodMismatchError | VerificationAttemptsExceededError>> {
 	const required = await getAdminVerificationMethod(db, adminUserId);
 	if (method !== required) {
-		error(400, 'Use the required verification method for this account.');
+		return err({
+			code: 'wrong_verification_method',
+			message: 'Use the required verification method for this account.',
+			requiredMethod: required
+		});
 	}
 
 	if (required === 'passkey') {
@@ -82,19 +90,20 @@ export async function consumeAdminVerification(
 			verificationIdentifiers.adminActionPasskey(adminUserId, targetId),
 			'Verify with your passkey before performing this action.'
 		);
-		return;
+		return ok();
 	}
 
 	if (required === 'totp') {
-		await verifyTotpCode(db, adminUserId, code ?? '');
-		return;
+		const verified = await verifyTotpCode(db, adminUserId, code ?? '');
+		return verified.ok ? ok() : verified;
 	}
 
-	await withStepUpAttemptLimit(db, adminUserId, () =>
+	const consumed = await withStepUpAttemptLimit(db, adminUserId, () =>
 		consumeVerificationCode(
 			db,
 			verificationIdentifiers.adminActionEmail(adminUserId, targetId),
 			code ?? ''
 		)
 	);
+	return consumed.ok ? ok() : consumed;
 }

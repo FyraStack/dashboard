@@ -7,6 +7,7 @@
 	import { formatMegabytes } from '#lib/format.js';
 	import type { listVmTypes } from '#lib/remote/vm-types.remote.js';
 	import { getVm, resizeVm } from '#lib/remote/vms.remote.js';
+	import { requestServerStatusRefresh } from '#lib/state/servers.svelte.js';
 	import { getErrorMessage } from '#lib/utils.js';
 	import { isLocked } from '#lib/vm-status.js';
 	import { invalidate } from '$app/navigation';
@@ -49,9 +50,18 @@
 		resizingId = plan.id;
 		resizeError = '';
 		try {
-			await resizeVm({ vmId: server.current.id, vmTypeId: plan.id }).updates(
+			const result = await resizeVm({ vmId: server.current.id, vmTypeId: plan.id }).updates(
 				getVm({ vmId: server.current.id })
 			);
+			if (!result.ok) {
+				resizeError = result.error.message;
+				toast.error(resizeError);
+				if (result.error.code === 'vm_not_ready') {
+					requestServerStatusRefresh();
+				}
+				await invalidate(dependencies.project.vms);
+				return;
+			}
 			toast.success(`Resized to ${plan.name}. Restart the server for the change to take effect.`);
 			await invalidate(dependencies.project.vms);
 		} catch (err) {

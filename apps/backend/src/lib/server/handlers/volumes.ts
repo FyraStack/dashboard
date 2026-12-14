@@ -1,8 +1,14 @@
 import { eq } from 'drizzle-orm';
+import type { StackError } from 'stack-shared/errors';
+import { err, ok, type Result } from 'stack-shared/result';
 import { requireProjectAccess, requireUser } from '#lib/server/auth-context.js';
 import { vms, volumes } from '#lib/server/db/schema.js';
 import { error } from '#lib/server/http.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
+
+export interface VolumeAttachedError extends StackError<'volume_attached'> {
+	vmId: string;
+}
 
 export interface ListVolumesInput {
 	projectId: string;
@@ -50,7 +56,9 @@ export interface DeleteVolumeInput {
 	volumeId: string;
 }
 
-export async function deleteVolume(params: DeleteVolumeInput) {
+export async function deleteVolume(
+	params: DeleteVolumeInput
+): Promise<Result<void, VolumeAttachedError>> {
 	const { db, user } = requireUser();
 	const vol = await db.query.volumes.findFirst({
 		where: eq(volumes.id, params.volumeId)
@@ -62,7 +70,11 @@ export async function deleteVolume(params: DeleteVolumeInput) {
 	await requireProjectAccess(db, user.id, vol.ownerProjectId, 'admin');
 
 	if (vol.associatedVmId) {
-		error(409, 'Detach the volume from its VM before deleting');
+		return err({
+			code: 'volume_attached',
+			message: 'Detach the volume from its VM before deleting it',
+			vmId: vol.associatedVmId
+		});
 	}
 
 	await db.delete(volumes).where(eq(volumes.id, params.volumeId));
@@ -71,6 +83,7 @@ export async function deleteVolume(params: DeleteVolumeInput) {
 		{ volume_id: vol.id, size: vol.size },
 		{ projectId: vol.ownerProjectId }
 	);
+	return ok();
 }
 
 export interface AttachVolumeInput {
@@ -78,7 +91,9 @@ export interface AttachVolumeInput {
 	volumeId: string;
 }
 
-export async function attachVolume(params: AttachVolumeInput) {
+export async function attachVolume(
+	params: AttachVolumeInput
+): Promise<Result<void, VolumeAttachedError>> {
 	const { db, user } = requireUser();
 	const vol = await db.query.volumes.findFirst({
 		where: eq(volumes.id, params.volumeId)
@@ -90,7 +105,11 @@ export async function attachVolume(params: AttachVolumeInput) {
 	await requireProjectAccess(db, user.id, vol.ownerProjectId, 'read_write');
 
 	if (vol.associatedVmId) {
-		error(409, 'Volume is already attached to a VM');
+		return err({
+			code: 'volume_attached',
+			message: 'Volume is already attached to a VM',
+			vmId: vol.associatedVmId
+		});
 	}
 
 	const vm = await db.query.vms.findFirst({ where: eq(vms.id, params.vmId) });
@@ -110,6 +129,7 @@ export async function attachVolume(params: AttachVolumeInput) {
 		{ volume_id: vol.id, vm_id: params.vmId },
 		{ projectId: vol.ownerProjectId }
 	);
+	return ok();
 }
 
 export interface DetachVolumeInput {

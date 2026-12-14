@@ -750,7 +750,7 @@ async function ensureEventTarget(
 	return 'ready';
 }
 
-type UsageSyncStatus = 'synced' | 'failed' | 'abandoned';
+export type UsageSyncStatus = 'synced' | 'failed' | 'abandoned';
 
 const DUPLICATE_IDEMPOTENCY_KEY_CODE = 'duplicate_idempotency_key';
 

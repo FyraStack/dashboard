@@ -87,7 +87,12 @@
 				name,
 				updateHostname: shouldUpdateHostname
 			});
-			nameValue = result.name;
+			if (!result.ok) {
+				renameError = result.error.message;
+				requestServerStatusRefresh();
+				return;
+			}
+			nameValue = result.value.name;
 			await invalidate(dependencies.project.vms);
 			editingName = false;
 			renameDialogOpen = false;

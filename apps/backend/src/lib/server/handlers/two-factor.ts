@@ -1,4 +1,11 @@
-import type { TotpResetChoice, TwoFactorDisableMethod } from 'stack-shared/auth';
+import type {
+	TotpResetChoice,
+	TotpResetEmailUnverifiedError,
+	TwoFactorDisableMethod,
+	VerificationAttemptsExceededError,
+	VerificationCodeCooldownError
+} from 'stack-shared/auth';
+import { ok, type Result } from 'stack-shared/result';
 import TotpResetCodeEmail from '#lib/emails/totp-reset-code.svelte';
 import { initAuth, VERIFIED_2FA_DISABLE_HEADER } from '#lib/server/auth.js';
 import { requireUser } from '#lib/server/auth-context.js';
@@ -12,10 +19,10 @@ import { error } from '#lib/server/http.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import {
 	beginTotpReset,
+	checkTotpResetGrant,
 	clearTotpResetGrant,
 	normalizeTotpResetChoice,
 	removeTotpWithVerifiedPassword,
-	requireTotpResetGrant,
 	resolvePendingTwoFactorUser,
 	type TotpResetUser,
 	verifyTotpResetCode as verifyTotpResetEmailCode
@@ -41,7 +48,7 @@ export interface ConfirmTotpResetChoiceInput {
 
 export async function disableTwoFactorWithVerification(
 	params: DisableTwoFactorWithVerificationInput
-) {
+): Promise<Result<{ setCookie: string[] }, VerificationAttemptsExceededError>> {
 	const { db, user } = requireUser();
 	const { request, url } = context();
 
@@ -53,7 +60,10 @@ export async function disableTwoFactorWithVerification(
 	const setCookie: string[] = [];
 	if (params.method === 'totp') {
 		const verified = await verifyTotpCode(db, user.id, params.code);
-		setCookie.push(...verified.headers.getSetCookie());
+		if (!verified.ok) {
+			return verified;
+		}
+		setCookie.push(...verified.value.headers.getSetCookie());
 	} else {
 		const code = params.code.trim();
 		if (!code) {
@@ -67,7 +77,10 @@ export async function disableTwoFactorWithVerification(
 				returnHeaders: true
 			})
 		);
-		setCookie.push(...verified.headers.getSetCookie());
+		if (!verified.ok) {
+			return verified;
+		}
+		setCookie.push(...verified.value.headers.getSetCookie());
 	}
 
 	const headers = new Headers(request.headers);
@@ -92,7 +105,7 @@ export async function disableTwoFactorWithVerification(
 	);
 	captureServerEvent('two_factor_disabled', { verification_method: params.method });
 
-	return { setCookie };
+	return ok({ setCookie });
 }
 
 async function resolveTotpResetUser(db: Database): Promise<TotpResetUser> {
@@ -108,11 +121,15 @@ async function resolveTotpResetUser(db: Database): Promise<TotpResetUser> {
 	return pending;
 }
 
-export async function sendTotpResetCode() {
+export async function sendTotpResetCode(): Promise<Result<void, VerificationCodeCooldownError>> {
 	const db = initDrizzle();
 	const user = await resolveTotpResetUser(db);
 
-	const code = await beginTotpReset(db, user.id);
+	const issued = await beginTotpReset(db, user.id);
+	if (!issued.ok) {
+		return issued;
+	}
+	const code = issued.value;
 
 	await sendRenderedEmail({
 		component: TotpResetCodeEmail,
@@ -120,6 +137,7 @@ export async function sendTotpResetCode() {
 		subject: 'Reset your Stack two-factor authentication',
 		to: user.email
 	});
+	return ok();
 }
 
 export async function verifyTotpResetCode(params: VerifyTotpResetCodeInput) {
@@ -131,7 +149,14 @@ export async function verifyTotpResetCode(params: VerifyTotpResetCodeInput) {
 	return { verified: true };
 }
 
-export async function confirmTotpResetChoice(params: ConfirmTotpResetChoiceInput) {
+export async function confirmTotpResetChoice(
+	params: ConfirmTotpResetChoiceInput
+): Promise<
+	Result<
+		{ choice: TotpResetChoice; signInEmail: string },
+		TotpResetEmailUnverifiedError | VerificationAttemptsExceededError
+	>
+> {
 	const db = initDrizzle();
 	const user = await resolveTotpResetUser(db);
 
@@ -143,15 +168,21 @@ export async function confirmTotpResetChoice(params: ConfirmTotpResetChoiceInput
 		error(400, 'Enter your current password.');
 	}
 
-	await requireTotpResetGrant(db, user.id);
+	const grant = await checkTotpResetGrant(db, user.id);
+	if (!grant.ok) {
+		return grant;
+	}
 
 	const auth = initAuth();
 	const authContext = await auth.$context;
-	await withStepUpAttemptLimit(db, user.id, () =>
+	const removed = await withStepUpAttemptLimit(db, user.id, () =>
 		removeTotpWithVerifiedPassword(db, user.id, params.password, (hash, password) =>
 			authContext.password.verify({ hash, password })
 		)
 	);
+	if (!removed.ok) {
+		return removed;
+	}
 	await clearTotpResetGrant(db, user.id);
 	runInBackground(
 		sendSecurityAlertEmail({
@@ -170,5 +201,5 @@ export async function confirmTotpResetChoice(params: ConfirmTotpResetChoiceInput
 		'two-factor reset alert'
 	);
 	captureServerEvent('totp_reset_completed', { choice }, { distinctId: user.id });
-	return { choice, signInEmail: user.email };
+	return ok({ choice, signInEmail: user.email });
 }

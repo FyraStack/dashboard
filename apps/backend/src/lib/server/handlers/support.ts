@@ -1,5 +1,7 @@
 import { and, count, desc, eq, exists, gt, inArray, isNull, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import type { StackError } from 'stack-shared/errors';
+import { err, ok, type Result } from 'stack-shared/result';
 import {
 	MAX_TICKET_ATTACHMENTS,
 	MAX_TICKET_MESSAGE_LENGTH,
@@ -274,7 +276,12 @@ async function requireProjectVm(db: Database, projectId: string, vmId: string) {
 	}
 }
 
-async function enforceTicketRateLimit(db: Database, userId: string) {
+export type RateLimitedError = StackError<'rate_limited'>;
+
+async function checkTicketRateLimit(
+	db: Database,
+	userId: string
+): Promise<Result<void, RateLimitedError>> {
 	const recent = await db.$count(
 		supportTickets,
 		and(
@@ -284,11 +291,18 @@ async function enforceTicketRateLimit(db: Database, userId: string) {
 		)
 	);
 	if (recent >= MAX_TICKETS_PER_HOUR) {
-		error(429, 'You have opened several tickets recently. Wait a while before opening another.');
+		return err({
+			code: 'rate_limited',
+			message: 'You have opened several tickets recently. Wait a while before opening another.'
+		});
 	}
+	return ok();
 }
 
-async function enforceMessageRateLimit(db: Database, userId: string) {
+async function checkMessageRateLimit(
+	db: Database,
+	userId: string
+): Promise<Result<void, RateLimitedError>> {
 	const recent = await db.$count(
 		supportTicketMessages,
 		and(
@@ -298,8 +312,12 @@ async function enforceMessageRateLimit(db: Database, userId: string) {
 		)
 	);
 	if (recent >= MAX_MESSAGES_PER_TEN_MINUTES) {
-		error(429, 'You are sending messages too quickly. Wait a few minutes and try again.');
+		return err({
+			code: 'rate_limited',
+			message: 'You are sending messages too quickly. Wait a few minutes and try again.'
+		});
 	}
+	return ok();
 }
 
 interface NewMessage extends TicketMessageInput {
@@ -397,7 +415,9 @@ export async function getTicket({ ticketId }: TicketLookupInput) {
 	};
 }
 
-export async function createTicket(input: CreateTicketInput) {
+export async function createTicket(
+	input: CreateTicketInput
+): Promise<Result<{ id: string }, RateLimitedError>> {
 	const { db, user: viewer } = requireUser();
 	const subject = requireText(input.subject, 'Subject', MAX_TICKET_SUBJECT_LENGTH);
 	const body = requireText(input.body, 'Message', MAX_TICKET_MESSAGE_LENGTH);
@@ -410,7 +430,10 @@ export async function createTicket(input: CreateTicketInput) {
 	if (input.projectId && input.vmId) {
 		await requireProjectVm(db, input.projectId, input.vmId);
 	}
-	await enforceTicketRateLimit(db, viewer.id);
+	const rateLimit = await checkTicketRateLimit(db, viewer.id);
+	if (!rateLimit.ok) {
+		return rateLimit;
+	}
 
 	const ticket = await openTicket(
 		db,
@@ -430,14 +453,19 @@ export async function createTicket(input: CreateTicketInput) {
 		`notify staff of new ticket ${ticket.id}`
 	);
 
-	return { id: ticket.id };
+	return ok({ id: ticket.id });
 }
 
-export async function replyToTicket(input: ReplyToTicketInput) {
+export async function replyToTicket(
+	input: ReplyToTicketInput
+): Promise<Result<void, RateLimitedError>> {
 	const { db, user: viewer } = requireUser();
 	const body = requireText(input.body, 'Message', MAX_TICKET_MESSAGE_LENGTH);
 	const ticket = await requireCustomerTicket(db, viewer.id, input.ticketId);
-	await enforceMessageRateLimit(db, viewer.id);
+	const rateLimit = await checkMessageRateLimit(db, viewer.id);
+	if (!rateLimit.ok) {
+		return rateLimit;
+	}
 
 	await postReply(
 		db,
@@ -454,6 +482,7 @@ export async function replyToTicket(input: ReplyToTicketInput) {
 		notifyStaffOfCustomerMessage(db, ticket, displayName(viewer), viewer.email, 'replied', body),
 		`notify staff of reply on ticket ${ticket.id}`
 	);
+	return ok();
 }
 
 export async function closeTicket({ ticketId }: TicketLookupInput) {

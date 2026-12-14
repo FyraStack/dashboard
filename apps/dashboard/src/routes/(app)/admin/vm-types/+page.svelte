@@ -109,6 +109,7 @@
 		const next = [...vmTypes];
 		const [moved] = next.splice(fromIndex, 1);
 		next.splice(toIndex, 0, moved);
+		let outOfDate = false;
 		try {
 			await runOptimistic({
 				apply: () => {
@@ -118,17 +119,32 @@
 						vmTypes = previous;
 					};
 				},
-				commit: () => reorderVmTypes({ vmTypeIds: next.map((vmType) => vmType.id) }),
+				commit: async () => {
+					const res = await reorderVmTypes({ vmTypeIds: next.map((vmType) => vmType.id) });
+					if (!res.ok) {
+						outOfDate = true;
+						throw new Error(res.error.message);
+					}
+				},
 				invalidates: [dependencies.admin.vmTypes]
 			});
 		} catch (err) {
-			toast.error(getErrorMessage(err, 'Failed to reorder VM types'));
+			if (!outOfDate) {
+				toast.error(getErrorMessage(err, 'Failed to reorder VM types'));
+				return;
+			}
+			await invalidate(dependencies.admin.vmTypes);
+			toast.error('The VM type list changed. It has been refreshed, so try the move again.');
 		}
 	}
 
 	async function remove(id: string) {
 		try {
-			await deleteVmType({ vmTypeId: id });
+			const res = await deleteVmType({ vmTypeId: id });
+			if (!res.ok) {
+				toast.error(res.error.message);
+				return;
+			}
 			await invalidate(dependencies.admin.vmTypes);
 		} catch (err) {
 			toast.error(getErrorMessage(err, 'Failed to delete VM type'));

@@ -80,7 +80,8 @@
 	});
 	const volumesEnabled = $derived(data.featureFlags.volumes);
 	const projectId = $derived(data.project.id);
-	const billingReady = $derived(data.billing?.setupRequired === false);
+	let billingRejected = $state(false);
+	const billingReady = $derived(data.billing?.setupRequired === false && !billingRejected);
 	const canManageBilling = $derived(data.canManageBilling);
 	const ipv4Available = $derived(data.ipamAvailability.ipv4.available);
 	const ipv6Available = $derived(data.ipamAvailability.ipv6.available);
@@ -344,8 +345,13 @@
 				...(selectedSshKeyIds.length > 0 ? { sshKeyIds: [...selectedSshKeyIds].sort() } : {}),
 				...(usePasswordAuthentication ? { password: serverPassword.trim() } : {})
 			};
-			const created = await idempotent(createVm, 'vms.createVm', payload);
-			createdVm = { id: created.id, projectId };
+			const result = await idempotent(createVm, 'vms.createVm', payload);
+			if (!result.ok) {
+				billingRejected = true;
+				billingSetupOpen = true;
+				return;
+			}
+			createdVm = { id: result.value.id, projectId };
 			await openCreatedVm();
 		} catch (err) {
 			createError = getErrorMessage(

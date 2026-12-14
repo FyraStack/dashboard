@@ -1,5 +1,7 @@
 import { and, eq } from 'drizzle-orm';
+import type { StackError } from 'stack-shared/errors';
 import { sha256Hex, toHex } from 'stack-shared/hash';
+import { err, ok, type Result } from 'stack-shared/result';
 import { requireUser } from '#lib/server/auth-context.js';
 import { apiTokens } from '#lib/server/db/schema.js';
 import { error } from '#lib/server/http.js';
@@ -32,7 +34,11 @@ function generateToken(): string {
 	return toHex(crypto.getRandomValues(new Uint8Array(32)));
 }
 
-export async function createApiToken(params: CreateApiTokenInput) {
+export type TokenRevokedError = StackError<'token_revoked'>;
+
+export async function createApiToken(
+	params: CreateApiTokenInput
+): Promise<Result<{ id: string; token: string }, TokenRevokedError>> {
 	const { db, user } = requireUser();
 	const userId = user.id;
 	const plainToken = generateToken();
@@ -64,11 +70,14 @@ export async function createApiToken(params: CreateApiTokenInput) {
 			.where(and(eq(apiTokens.id, id), eq(apiTokens.userId, userId)))
 			.returning({ id: apiTokens.id });
 		if (!rotated) {
-			error(409, 'This token was revoked. Create a new one.');
+			return err({
+				code: 'token_revoked',
+				message: 'This token was revoked. Create a new one.'
+			});
 		}
 	}
 
-	return { id, token: plainToken };
+	return ok({ id, token: plainToken });
 }
 
 export async function revokeApiToken(params: RevokeApiTokenInput) {

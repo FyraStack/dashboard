@@ -102,8 +102,11 @@
 		codeRequested = true;
 		emailError = '';
 		try {
-			await sendTotpResetCode();
-			codeSent = true;
+			const result = await sendTotpResetCode();
+			codeSent = result.ok;
+			if (!result.ok) {
+				emailError = result.error.message;
+			}
 		} catch (err) {
 			codeSent = false;
 			emailError = getErrorMessage(err, 'Failed to send verification code.');
@@ -216,7 +219,11 @@
 		confirmError = '';
 		try {
 			const result = await confirmTotpResetChoice({ password, choice: resetChoice });
-			const outcome = await signInAfterReset(result.signInEmail);
+			if (!result.ok) {
+				confirmError = result.error.message;
+				return;
+			}
+			const outcome = await signInAfterReset(result.value.signInEmail);
 			if (outcome === 'passkey') {
 				await goto(passkeyHref);
 			} else if (outcome === 'session') {

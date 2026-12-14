@@ -1,5 +1,10 @@
 import { and, count, desc, eq, isNull } from 'drizzle-orm';
-import type { VerificationMethod } from 'stack-shared/auth';
+import type {
+	VerificationAttemptsExceededError,
+	VerificationMethod,
+	VerificationMethodMismatchError
+} from 'stack-shared/auth';
+import { ok, type Result } from 'stack-shared/result';
 import AdminProjectDeletionCodeEmail from '#lib/emails/admin-project-deletion-code.svelte';
 import {
 	beginAdminVerification,
@@ -285,11 +290,27 @@ export async function beginDeleteProject(params: BeginDeleteProjectInput) {
 	return { method, email: adminUser.email, projectName: target.name };
 }
 
-export async function deleteProjectWithVerification(params: DeleteProjectWithVerificationInput) {
+export async function deleteProjectWithVerification(
+	params: DeleteProjectWithVerificationInput
+): Promise<
+	Result<
+		{ projectId: string; name: string },
+		VerificationMethodMismatchError | VerificationAttemptsExceededError
+	>
+> {
 	const { db, user: adminUser } = await requireAdminUser();
 	const target = await requireLiveProject(db, params.projectId);
 
-	await consumeAdminVerification(db, adminUser.id, params.projectId, params.method, params.code);
+	const verified = await consumeAdminVerification(
+		db,
+		adminUser.id,
+		params.projectId,
+		params.method,
+		params.code
+	);
+	if (!verified.ok) {
+		return verified;
+	}
 	await softDeleteOrganizationResources(db, params.projectId);
 	captureServerEvent(
 		'admin_project_deleted',
@@ -297,7 +318,7 @@ export async function deleteProjectWithVerification(params: DeleteProjectWithVer
 		{ projectId: params.projectId }
 	);
 
-	return { projectId: params.projectId, name: target.name };
+	return ok({ projectId: params.projectId, name: target.name });
 }
 
 export async function getOrganizationResources(params: GetOrganizationResourcesInput) {

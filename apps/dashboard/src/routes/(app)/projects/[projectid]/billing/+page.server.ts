@@ -1,5 +1,4 @@
 import { redirect } from '@sveltejs/kit';
-import type { ProjectBillingPage } from 'stack-backend/types';
 import { billingSetupTokenParam } from 'stack-shared/billing';
 import { backend } from '#lib/server/backend.js';
 import type { PageServerLoad } from './$types';
@@ -7,7 +6,7 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ params, parent, url }) => {
 	await parent();
 
-	const page = await backend<ProjectBillingPage>((me) =>
+	const page = await backend((me) =>
 		me.project(params.projectid).billingPage({
 			billingSetupToken: url.searchParams.get(billingSetupTokenParam) ?? undefined
 		})

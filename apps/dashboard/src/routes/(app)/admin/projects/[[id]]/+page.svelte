@@ -399,19 +399,28 @@
 
 	async function confirmDelete(code: string) {
 		if (!deletion) {
-			return;
+			throw new Error('No deletion is in progress.');
 		}
-		await deleteProjectWithVerification({
+		const result = await deleteProjectWithVerification({
 			projectId: deletion.id,
 			method: deletion.method,
 			code
 		});
+		if (!result.ok) {
+			if (result.error.code === 'wrong_verification_method') {
+				const restarted = await beginDeleteProject({ projectId: deletion.id });
+				deletion.method = restarted.method;
+			}
+			return result;
+		}
 		closeProjectSheet();
 		await Promise.all([
 			invalidate(dependencies.admin.projects),
 			invalidate(dependencies.admin.vms)
 		]);
 		toast.success('Project deleted');
+
+		return result;
 	}
 </script>
 

@@ -1,8 +1,10 @@
 import { eq } from 'drizzle-orm';
+import type { StackError } from 'stack-shared/errors';
+import { err, ok, type Result, unwrapOrThrow } from 'stack-shared/result';
 import { initDrizzle } from '#lib/server/db/index.js';
 import { projectBillingCustomers } from '#lib/server/db/schema.js';
 import { errorMessage } from '#lib/server/errors.js';
-import { error } from '#lib/server/http.js';
+import { HttpError } from '#lib/server/http.js';
 import { autumnStatus, createAutumnClient, defaultPlanId, isBillingConfigured } from './autumn.ts';
 import { isProjectBillingExempt } from './exemption.ts';
 
@@ -62,13 +64,13 @@ async function computeProjectBillingStatus(projectId: string): Promise<BillingSt
 		}
 
 		return subscription && isActiveSubscription(subscription) ? 'active' : 'payment_required';
-	} catch (err) {
-		const statusCode = autumnStatus(err);
+	} catch (cause) {
+		const statusCode = autumnStatus(cause);
 		if (statusCode === 404) {
 			return 'not_setup';
 		}
 
-		console.warn(`Failed to read billing status for project ${projectId}`, errorMessage(err));
+		console.warn(`Failed to read billing status for project ${projectId}`, errorMessage(cause));
 		return statusCode === null || statusCode >= 500 ? 'provider_unavailable' : 'failed';
 	}
 }
@@ -97,13 +99,27 @@ export async function getProjectBillingStatus(
 	return status;
 }
 
-export async function requireProjectBillingActive(projectId: string) {
+export type BillingInactiveError = StackError<'billing_inactive'>;
+
+export async function checkProjectBillingActive(
+	projectId: string
+): Promise<Result<{ billingExempt: boolean }, BillingInactiveError>> {
 	const billingExempt = await isProjectBillingExempt(projectId);
 	if (
 		!(billingExempt || isBillingUsable(await getProjectBillingStatus(projectId, { live: true })))
 	) {
-		error(402, 'This project does not have active billing.');
+		return err({
+			code: 'billing_inactive',
+			message: 'This project does not have active billing.'
+		});
 	}
 
-	return { billingExempt };
+	return ok({ billingExempt });
+}
+
+export async function requireProjectBillingActive(projectId: string) {
+	return unwrapOrThrow(
+		await checkProjectBillingActive(projectId),
+		(e) => new HttpError(402, e.message)
+	);
 }

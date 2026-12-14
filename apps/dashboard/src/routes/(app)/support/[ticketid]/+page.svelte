@@ -36,11 +36,15 @@
 		}
 		sending = true;
 		try {
-			await replyToTicket({
+			const result = await replyToTicket({
 				ticketId: ticket.id,
 				body,
 				attachmentIds: await uploadAttachments(attachments)
 			});
+			if (!result.ok) {
+				toast.error(result.error.message);
+				return;
+			}
 			body = '';
 			attachments = [];
 			await invalidate(dependencies.support.tickets);

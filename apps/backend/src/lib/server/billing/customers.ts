@@ -1,4 +1,6 @@
 import { eq, isNotNull, isNull, or } from 'drizzle-orm';
+import type { FieldError } from 'stack-shared/errors';
+import { err, ok, type Result } from 'stack-shared/result';
 import { organization } from '#lib/server/db/auth.schema.js';
 import { initDrizzle } from '#lib/server/db/index.js';
 import { projectBillingCustomers } from '#lib/server/db/schema.js';
@@ -69,10 +71,10 @@ async function markCustomerSynced(projectId: string) {
 		.where(eq(projectBillingCustomers.projectId, projectId));
 }
 
-async function markCustomerSyncFailed(projectId: string, err: unknown) {
+async function markCustomerSyncFailed(projectId: string, cause: unknown) {
 	await initDrizzle()
 		.update(projectBillingCustomers)
-		.set({ syncStatus: 'failed', syncError: errorMessage(err), updatedAt: Date.now() })
+		.set({ syncStatus: 'failed', syncError: errorMessage(cause), updatedAt: Date.now() })
 		.where(eq(projectBillingCustomers.projectId, projectId));
 }
 
@@ -89,9 +91,9 @@ async function pushProjectCustomer(
 			metadata: { projectId }
 		});
 		await markCustomerSynced(projectId);
-	} catch (err) {
-		await markCustomerSyncFailed(projectId, err);
-		throw err;
+	} catch (cause) {
+		await markCustomerSyncFailed(projectId, cause);
+		throw cause;
 	}
 }
 
@@ -116,8 +118,8 @@ export async function ensureProjectCustomer(projectId: string) {
 }
 
 export async function refreshProjectBilling(projectId: string) {
-	await ensureProjectCustomer(projectId).catch((err) => {
-		console.warn(`Failed to refresh Autumn customer for project ${projectId}`, err);
+	await ensureProjectCustomer(projectId).catch((cause) => {
+		console.warn(`Failed to refresh Autumn customer for project ${projectId}`, cause);
 	});
 	invalidateProjectBillingStatus(projectId);
 }
@@ -156,27 +158,27 @@ export async function attachDefaultProjectPlan(
 		});
 
 	try {
-		const response = await attachPlan(true).catch((err) => {
-			if (!discountCode || autumnStatus(err) !== 400) {
-				throw err;
+		const response = await attachPlan(true).catch((cause) => {
+			if (!discountCode || autumnStatus(cause) !== 400) {
+				throw cause;
 			}
 
 			console.warn(
 				`Autumn rejected the discount code for project ${projectId}; attaching the plan without it`,
-				err
+				cause
 			);
 			return attachPlan(false);
 		});
 
 		invalidateProjectBillingStatus(projectId);
 		return response.paymentUrl;
-	} catch (err) {
-		if (autumnStatus(err) === 409) {
+	} catch (cause) {
+		if (autumnStatus(cause) === 409) {
 			return null;
 		}
 
-		await markCustomerSyncFailed(projectId, err);
-		throw err;
+		await markCustomerSyncFailed(projectId, cause);
+		throw cause;
 	}
 }
 
@@ -194,12 +196,12 @@ export async function cancelProjectBilling(projectId: string) {
 			cancelAction: 'cancel_end_of_cycle'
 		});
 		return true;
-	} catch (err) {
-		if (autumnStatus(err) === 404) {
+	} catch (cause) {
+		if (autumnStatus(cause) === 404) {
 			return true;
 		}
 
-		await markCustomerSyncFailed(projectId, err);
+		await markCustomerSyncFailed(projectId, cause);
 		return false;
 	}
 }
@@ -230,10 +232,15 @@ export async function retryOrphanedProjectBillingCancellations(limit = 100) {
 	return { orphaned: orphans.length, cancelled };
 }
 
-export async function validateProjectDiscountCode(projectId: string, discountCode: string) {
+export type InvalidDiscountCodeError = FieldError<'discountCode', 'invalid_discount_code'>;
+
+export async function validateProjectDiscountCode(
+	projectId: string,
+	discountCode: string
+): Promise<Result<void, InvalidDiscountCodeError>> {
 	const planId = defaultPlanId();
 	if (!(planId && isBillingConfigured())) {
-		return;
+		return ok();
 	}
 
 	await ensureProjectCustomer(projectId);
@@ -244,12 +251,18 @@ export async function validateProjectDiscountCode(projectId: string, discountCod
 			planId,
 			discounts: [{ promotionCode: discountCode }]
 		});
-	} catch (err) {
-		if (autumnStatus(err) === 400) {
-			error(400, 'This discount code is not valid.');
+	} catch (cause) {
+		if (autumnStatus(cause) === 400) {
+			return err({
+				code: 'invalid_discount_code',
+				field: 'discountCode',
+				message: 'This discount code is not valid.'
+			});
 		}
-		throw err;
+		throw cause;
 	}
+
+	return ok();
 }
 
 export async function setupProjectPayment(projectId: string, successUrl: string) {

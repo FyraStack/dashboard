@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm';
-import type { StackError } from 'stack-shared/errors';
+import { Invalid, type StackError, Unavailable } from 'stack-shared/errors';
 import {
 	addressInCidr,
 	applyPtrTemplate,
@@ -11,7 +11,6 @@ import { err, ok, type Result } from 'stack-shared/result';
 import { BunnyClient, BunnyError, isBunnyConfigured } from '#lib/server/bunny.js';
 import type { initDrizzle } from '#lib/server/db/index.js';
 import { ipamPtrRecords, ipamSettings } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 
 type Db = ReturnType<typeof initDrizzle>;
 type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -97,17 +96,17 @@ function ptrRecordName(address: string, zone: string) {
 async function resolveZone(client: BunnyClient, allocation: PtrAllocation, address: string) {
 	const zoneDomain = allocation.sourcePrefix.bunnyDnsZone;
 	if (!zoneDomain) {
-		error(400, 'This IP block has no Bunny DNS zone configured');
+		throw new Unavailable('This IP block has no Bunny DNS zone configured');
 	}
 
 	const recordName = ptrRecordName(address, zoneDomain);
 	if (recordName === null) {
-		error(400, `${address} is outside the configured DNS zone ${zoneDomain}`);
+		throw new Invalid(`${address} is outside the configured DNS zone ${zoneDomain}`);
 	}
 
 	const zone = await client.findDnsZone(zoneDomain);
 	if (!zone) {
-		error(400, `DNS zone ${zoneDomain} was not found in Bunny.net`);
+		throw new Unavailable(`DNS zone ${zoneDomain} was not found in Bunny.net`);
 	}
 
 	return { zone, recordName };
@@ -121,7 +120,7 @@ export async function setPtrRecord(
 ): Promise<Result<PtrRecordValue | null, PtrAddressTakenError>> {
 	const address = rawAddress.trim();
 	if (!allocationCoversAddress(allocation, address)) {
-		error(400, `${address} is not part of this allocation`);
+		throw new Invalid(`${address} is not part of this allocation`);
 	}
 
 	const value = rawValue.trim().replace(TRAILING_DOT, '').toLowerCase();
@@ -130,10 +129,10 @@ export async function setPtrRecord(
 	}
 
 	if (!isValidPtrHostname(value)) {
-		error(400, 'Reverse DNS must be a valid hostname');
+		throw new Invalid('Reverse DNS must be a valid hostname');
 	}
 	if (!isBunnyConfigured()) {
-		error(503, 'Reverse DNS management is not configured');
+		throw new Unavailable('Reverse DNS management is not configured');
 	}
 
 	const client = new BunnyClient();

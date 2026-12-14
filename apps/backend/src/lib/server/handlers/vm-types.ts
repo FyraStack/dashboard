@@ -1,10 +1,9 @@
 import { asc, desc, eq } from 'drizzle-orm';
 import type { defaultIsa } from 'stack-shared/compute';
-import type { StackError } from 'stack-shared/errors';
+import { NotFound, type StackError } from 'stack-shared/errors';
 import { err, ok, type Result } from 'stack-shared/result';
 import { requireAdminUser, requireUser } from '#lib/server/auth-context.js';
 import { vmTypes } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 
 export interface CreateVmTypeInput {
 	autumnFeatureId: string;
@@ -87,7 +86,7 @@ export async function updateVmType(params: UpdateVmTypeInput) {
 		where: eq(vmTypes.id, params.vmTypeId)
 	});
 	if (!existing) {
-		error(404, 'VM type not found');
+		throw new NotFound('VM type not found');
 	}
 
 	const { vmTypeId, autumnFeatureId, ...fields } = params;
@@ -140,7 +139,7 @@ export async function deleteVmType(
 		where: eq(vmTypes.id, params.vmTypeId)
 	});
 	if (!existing) {
-		error(404, 'VM type not found');
+		throw new NotFound('VM type not found');
 	}
 
 	try {

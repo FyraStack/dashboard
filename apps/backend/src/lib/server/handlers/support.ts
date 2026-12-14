@@ -1,6 +1,6 @@
 import { and, count, desc, eq, exists, gt, inArray, isNull, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import type { StackError } from 'stack-shared/errors';
+import { Conflict, Forbidden, Invalid, NotFound, type StackError } from 'stack-shared/errors';
 import { err, ok, type Result } from 'stack-shared/result';
 import {
 	MAX_TICKET_ATTACHMENTS,
@@ -21,7 +21,6 @@ import {
 	supportTickets,
 	vms
 } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 import {
 	notifyCustomersOfStaffMessage,
 	notifyStaffOfCustomerMessage
@@ -130,20 +129,30 @@ function visibleToCustomer(db: Database, userId: string) {
 	);
 }
 
-export async function requireCustomerTicket(db: Database, userId: string, ticketId: string) {
+async function findCustomerTicket(db: Database, userId: string, ticketId: string) {
 	const [ticket] = await selectTickets(db)
 		.where(and(eq(supportTickets.id, ticketId), visibleToCustomer(db, userId)))
 		.limit(1);
+	return ticket ?? null;
+}
+
+export async function requireCustomerTicket(db: Database, userId: string, ticketId: string) {
+	const ticket = await findCustomerTicket(db, userId, ticketId);
 	if (!ticket) {
-		error(404, 'Ticket not found');
+		throw new NotFound('Ticket not found');
 	}
 	return ticket;
 }
 
-async function requireStaffTicket(db: Database, ticketId: string) {
+async function findStaffTicket(db: Database, ticketId: string) {
 	const [ticket] = await selectTickets(db).where(eq(supportTickets.id, ticketId)).limit(1);
+	return ticket ?? null;
+}
+
+async function requireStaffTicket(db: Database, ticketId: string) {
+	const ticket = await findStaffTicket(db, ticketId);
 	if (!ticket) {
-		error(404, 'Ticket not found');
+		throw new NotFound('Ticket not found');
 	}
 	return ticket;
 }
@@ -237,7 +246,7 @@ function displayName(person: Pick<AppUser, 'email' | 'name'>) {
 function requireText(value: string, label: string, maxLength: number) {
 	const text = value.trim();
 	if (!text || text.length > maxLength) {
-		error(400, `${label} must be between 1 and ${maxLength} characters`);
+		throw new Invalid(`${label} must be between 1 and ${maxLength} characters`);
 	}
 	return text;
 }
@@ -261,7 +270,7 @@ async function requireProjectMembership(db: Database, userId: string, projectId:
 		)
 		.limit(1);
 	if (!project) {
-		error(404, 'Project not found');
+		throw new Forbidden('You are not a member of this project');
 	}
 }
 
@@ -272,7 +281,7 @@ async function requireProjectVm(db: Database, projectId: string, vmId: string) {
 		.where(and(eq(vms.id, vmId), eq(vms.ownerProjectId, projectId), eq(vms.active, true)))
 		.limit(1);
 	if (!vm) {
-		error(400, 'Server not found in this project');
+		throw new NotFound('Server not found');
 	}
 }
 
@@ -330,7 +339,7 @@ interface NewMessage extends TicketMessageInput {
 async function insertMessage(tx: Transaction, { attachmentIds, ...message }: NewMessage) {
 	const uploadIds = [...new Set(attachmentIds)];
 	if (uploadIds.length > MAX_TICKET_ATTACHMENTS) {
-		error(400, `You can attach up to ${MAX_TICKET_ATTACHMENTS} files per message`);
+		throw new Invalid(`You can attach up to ${MAX_TICKET_ATTACHMENTS} files per message`);
 	}
 
 	const [{ id: messageId }] = await tx
@@ -353,7 +362,7 @@ async function insertMessage(tx: Transaction, { attachmentIds, ...message }: New
 		)
 		.returning({ id: supportTicketAttachments.id });
 	if (attached.length !== uploadIds.length) {
-		error(400, 'One of the attachments could not be found. Upload it again.');
+		throw new Invalid('One of the attachments could not be found. Upload it again.');
 	}
 }
 
@@ -407,7 +416,10 @@ export async function countTicketsAwaitingCustomer() {
 
 export async function getTicket({ ticketId }: TicketLookupInput) {
 	const { db, user: viewer } = requireUser();
-	const ticket = await requireCustomerTicket(db, viewer.id, ticketId);
+	const ticket = await findCustomerTicket(db, viewer.id, ticketId);
+	if (!ticket) {
+		return null;
+	}
 	return {
 		...customerSummary(ticket),
 		canClose: !ticket.openedByStaff,
@@ -422,7 +434,7 @@ export async function createTicket(
 	const subject = requireText(input.subject, 'Subject', MAX_TICKET_SUBJECT_LENGTH);
 	const body = requireText(input.body, 'Message', MAX_TICKET_MESSAGE_LENGTH);
 	if (input.vmId && !input.projectId) {
-		error(400, 'A server can only be attached to a project ticket');
+		throw new Invalid('A server can only be attached to a project ticket');
 	}
 	if (input.projectId) {
 		await requireProjectMembership(db, viewer.id, input.projectId);
@@ -489,7 +501,7 @@ export async function closeTicket({ ticketId }: TicketLookupInput) {
 	const { db, user: viewer } = requireUser();
 	const ticket = await requireCustomerTicket(db, viewer.id, ticketId);
 	if (ticket.openedByStaff) {
-		error(403, 'Only staff can close this ticket');
+		throw new Forbidden('Only staff can close this ticket');
 	}
 
 	const now = Date.now();
@@ -513,7 +525,10 @@ export function countTicketsAwaitingStaff(db: Database) {
 
 export async function getStaffTicket({ ticketId }: TicketLookupInput) {
 	const { db } = await requireAdminUser();
-	const ticket = await requireStaffTicket(db, ticketId);
+	const ticket = await findStaffTicket(db, ticketId);
+	if (!ticket) {
+		return null;
+	}
 	return { ...staffSummary(ticket), messages: await loadThread(db, ticketId, true) };
 }
 
@@ -546,7 +561,7 @@ export async function updateTicket({ ticketId, ...changes }: UpdateTicketInput) 
 	const { db } = await requireAdminUser();
 	await requireStaffTicket(db, ticketId);
 	if (changes.assigneeId && !(await isStaff(db, changes.assigneeId))) {
-		error(400, 'Tickets can only be assigned to staff');
+		throw new Invalid('Tickets can only be assigned to staff');
 	}
 
 	const now = Date.now();
@@ -572,7 +587,7 @@ export async function moveTicket({ ticketId, projectId }: MoveTicketInput) {
 		return;
 	}
 	if (projectId === null && ticket.requesterId === null) {
-		error(400, 'This ticket has no requester to move it to');
+		throw new Conflict('This ticket has no requester to move it to');
 	}
 	if (projectId !== null) {
 		const [project] = await db
@@ -581,7 +596,7 @@ export async function moveTicket({ ticketId, projectId }: MoveTicketInput) {
 			.where(and(eq(organization.id, projectId), isNull(organization.deletedAt)))
 			.limit(1);
 		if (!project) {
-			error(400, 'Project not found');
+			throw new NotFound('Project not found');
 		}
 	}
 
@@ -599,7 +614,7 @@ async function staffTicketAddressee(db: Database, target: CreateStaffTicketInput
 			.where(eq(user.id, target.userId))
 			.limit(1);
 		if (!addressee) {
-			error(400, 'User not found');
+			throw new NotFound('User not found');
 		}
 		return { projectId: null, requesterUserId: addressee.id };
 	}
@@ -617,7 +632,7 @@ async function staffTicketAddressee(db: Database, target: CreateStaffTicketInput
 		)
 		.limit(1);
 	if (!owner) {
-		error(400, 'This project has no owner to address the ticket to');
+		throw new Conflict('This project has no owner to address the ticket to');
 	}
 	return { projectId: target.projectId, requesterUserId: owner.userId };
 }

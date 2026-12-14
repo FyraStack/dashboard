@@ -4,6 +4,7 @@ import type {
 	VerificationMethod,
 	VerificationMethodMismatchError
 } from 'stack-shared/auth';
+import { Conflict, NotFound } from 'stack-shared/errors';
 import { ok, type Result } from 'stack-shared/result';
 import AdminUserDeletionCodeEmail from '#lib/emails/admin-user-deletion-code.svelte';
 import {
@@ -25,7 +26,6 @@ import type { Database } from '#lib/server/db/index.js';
 import { apiTokens, sshKeys } from '#lib/server/db/schema.js';
 import { sendRenderedEmail } from '#lib/server/email.js';
 import { scheduleAccountTicketPurge } from '#lib/server/handlers/support.js';
-import { error } from '#lib/server/http.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import { softDeleteOrganizationResources } from '#lib/server/project-deletion.js';
 import { VERIFICATION_CODE_TTL_MS } from '#lib/server/verification-codes.js';
@@ -121,7 +121,7 @@ export interface GetUserResourcesInput {
 async function requireUserRecord(db: Database, userId: string) {
 	const target = await db.query.user.findFirst({ where: eq(user.id, userId) });
 	if (!target) {
-		error(404, 'User not found');
+		throw new NotFound('User not found');
 	}
 	return target;
 }
@@ -139,13 +139,13 @@ async function assertAnotherAdminExists(
 		.from(user)
 		.where(adminUserCondition);
 	if (adminCount <= 1) {
-		error(400, 'At least one admin is required.');
+		throw new Conflict('At least one admin is required.');
 	}
 }
 
 async function assertCanDeleteUser(db: Database, adminUserId: string, targetUserId: string) {
 	if (adminUserId === targetUserId) {
-		error(400, 'You cannot delete your own account.');
+		throw new Conflict('You cannot delete your own account.');
 	}
 
 	const target = await requireUserRecord(db, targetUserId);
@@ -372,7 +372,13 @@ export async function deleteUserWithVerification(
 export async function getUserResources(params: GetUserResourcesInput) {
 	const { db } = await requireAdminUser();
 
-	await requireUserRecord(db, params.userId);
+	const target = await db.query.user.findFirst({
+		columns: { id: true },
+		where: eq(user.id, params.userId)
+	});
+	if (!target) {
+		return null;
+	}
 
 	const [sessions, accounts, members, sshKeysList, apiTokenList] = await Promise.all([
 		db

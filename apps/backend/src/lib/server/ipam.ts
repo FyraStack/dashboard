@@ -1,12 +1,11 @@
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import { Address4, Address6 } from 'ip-address';
 import type { NetworkingMode } from 'stack-shared/compute';
-import type { FieldError } from 'stack-shared/errors';
+import { Conflict, type FieldError, Invalid } from 'stack-shared/errors';
 import { isValidPtrHostname } from 'stack-shared/ptr';
 import { err, ok, type Result } from 'stack-shared/result';
 import type { initDrizzle } from '#lib/server/db/index.js';
 import { ipamAllocations, ipamPrefixes, vms } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 import { deletePtrRecords } from '#lib/server/ptr-records.js';
 
 type IpFamily = 'ipv4' | 'ipv6';
@@ -126,7 +125,7 @@ function parseCidr(cidr: string): AddressRange {
 		};
 	}
 
-	error(400, `Invalid IP prefix "${cidr}"`);
+	throw new Invalid(`Invalid IP prefix "${cidr}"`);
 }
 
 function normalizeCidr(cidr: string) {
@@ -148,19 +147,19 @@ function normalizeCidr(cidr: string) {
 		};
 	}
 
-	error(400, `Invalid IP prefix "${cidr}"`);
+	throw new Invalid(`Invalid IP prefix "${cidr}"`);
 }
 
 function parseAddress(family: IpFamily, value: string) {
 	if (family === 'ipv4') {
 		if (!Address4.isValid(value)) {
-			error(400, `Invalid IPv4 address "${value}"`);
+			throw new Invalid(`Invalid IPv4 address "${value}"`);
 		}
 		return new Address4(value).bigInt();
 	}
 
 	if (!Address6.isValid(value)) {
-		error(400, `Invalid IPv6 address "${value}"`);
+		throw new Invalid(`Invalid IPv6 address "${value}"`);
 	}
 	return new Address6(value).bigInt();
 }
@@ -212,11 +211,11 @@ function normalizeGatewayAddress(
 
 	const gatewayAddress = rawGatewayAddress?.trim() || null;
 	if (!gatewayAddress) {
-		error(400, 'Gateway address is required for IPv4 prefixes');
+		throw new Invalid('Gateway address is required for IPv4 prefixes');
 	}
 	const gatewayValue = parseAddress('ipv4', gatewayAddress);
 	if (gatewayValue < range.start || gatewayValue > range.end) {
-		error(400, 'Gateway address must be inside the prefix');
+		throw new Invalid('Gateway address must be inside the prefix');
 	}
 	return formatAddress('ipv4', gatewayValue);
 }
@@ -276,7 +275,7 @@ export function normalizeIpamPrefixInput(
 		normalized.family === 'ipv6' && (input.ipv6UseTransitAddress ?? false);
 	const vmPrefixLength = vmPrefixLengthFor(normalized.family, ipv6UseTransitAddress);
 	if (normalized.prefixLength > vmPrefixLength) {
-		error(400, `${normalized.family} prefix is too small for VM allocations`);
+		throw new Invalid(`${normalized.family} prefix is too small for VM allocations`);
 	}
 
 	const range = parseCidr(normalized.cidr);
@@ -294,12 +293,12 @@ export function normalizeIpamPrefixInput(
 
 	const bunnyDnsZone = input.bunnyDnsZone?.trim().replace(TRAILING_DOT, '').toLowerCase() || null;
 	if (bunnyDnsZone && !isValidPtrHostname(bunnyDnsZone)) {
-		error(400, 'Bunny DNS zone must be a valid domain name');
+		throw new Invalid('Bunny DNS zone must be a valid domain name');
 	}
 
 	const name = input.name.trim();
 	if (!name) {
-		error(400, 'Name is required');
+		throw new Invalid('Name is required');
 	}
 
 	return ok({
@@ -708,7 +707,7 @@ async function createSequentialKindAllocation(
 		return insertAllocation(tx, kind, vmId, macAddress, prefix, next);
 	}
 
-	error(409, `No available ${allocationKindLabels[kind]}`);
+	throw new Conflict(`No available ${allocationKindLabels[kind]}`);
 }
 
 async function createLocalAllocation(
@@ -734,7 +733,7 @@ async function createLocalAllocation(
 		}
 	}
 
-	error(409, `No available ${allocationKindLabels[kind]}`);
+	throw new Conflict(`No available ${allocationKindLabels[kind]}`);
 }
 
 export async function vmAllocations(db: QueryableDb, vmId: string): Promise<PendingAllocation[]> {
@@ -756,34 +755,32 @@ function assertIpv6AllocationPair(
 	prefixAllocation: PendingAllocation
 ) {
 	if (transitAllocation.family !== 'ipv6') {
-		error(500, `Expected IPv6 transit allocation, received ${transitAllocation.family}`);
+		throw new Error(`Expected IPv6 transit allocation, received ${transitAllocation.family}`);
 	}
 	if (prefixAllocation.family !== 'ipv6') {
-		error(500, `Expected IPv6 prefix allocation, received ${prefixAllocation.family}`);
+		throw new Error(`Expected IPv6 prefix allocation, received ${prefixAllocation.family}`);
 	}
 	if (!transitAllocation.sourcePrefix.ipv6UseTransitAddress) {
-		error(
-			500,
+		throw new Error(
 			`Expected ${transitAllocation.sourcePrefix.cidr} to be an IPv6 transit address block`
 		);
 	}
 	if (prefixAllocation.sourcePrefix.ipv6UseTransitAddress) {
-		error(
-			500,
+		throw new Error(
 			`Expected ${prefixAllocation.sourcePrefix.cidr} to be an IPv6 delegated prefix block`
 		);
 	}
 	if (!transitAllocation.address) {
-		error(500, `IPv6 transit allocation ${transitAllocation.id} is missing an address`);
+		throw new Error(`IPv6 transit allocation ${transitAllocation.id} is missing an address`);
 	}
 	if (transitAllocation.prefix) {
-		error(500, `IPv6 transit allocation ${transitAllocation.id} unexpectedly has a prefix`);
+		throw new Error(`IPv6 transit allocation ${transitAllocation.id} unexpectedly has a prefix`);
 	}
 	if (prefixAllocation.address) {
-		error(500, `IPv6 prefix allocation ${prefixAllocation.id} unexpectedly has an address`);
+		throw new Error(`IPv6 prefix allocation ${prefixAllocation.id} unexpectedly has an address`);
 	}
 	if (!prefixAllocation.prefix) {
-		error(500, `IPv6 prefix allocation ${prefixAllocation.id} is missing a prefix`);
+		throw new Error(`IPv6 prefix allocation ${prefixAllocation.id} is missing a prefix`);
 	}
 }
 

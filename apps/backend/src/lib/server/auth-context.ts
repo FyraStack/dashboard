@@ -1,9 +1,9 @@
 import { and, eq, or, sql } from 'drizzle-orm';
+import { Forbidden, NotFound, Unauthenticated } from 'stack-shared/errors';
 import { hasProjectRole, type PermissionLevel } from 'stack-shared/project-roles';
 import { type AppUser, context } from '#lib/server/context.js';
 import { member, organization, user } from '#lib/server/db/auth.schema.js';
 import { type Database, initDrizzle } from '#lib/server/db/index.js';
-import { error } from '#lib/server/http.js';
 
 function hasAdminRole(role: string | null | undefined): boolean {
 	return role?.split(',').includes('admin') ?? false;
@@ -24,7 +24,7 @@ export function isAdminUser(candidate: {
 export function requireUser(): { db: Database; user: AppUser } {
 	const { locals } = context();
 	if (!locals.user) {
-		error(401, 'Authentication required');
+		throw new Unauthenticated();
 	}
 	return { db: initDrizzle(), user: locals.user };
 }
@@ -97,7 +97,7 @@ export async function requireAdmin(db: Database, userId: string): Promise<void> 
 	});
 
 	if (!isAdmin) {
-		error(403, 'Admin permission required');
+		throw new Forbidden('Admin permission required');
 	}
 }
 
@@ -110,16 +110,21 @@ export async function requireProjectAccess(
 	const projectAccess = await loadProjectAccess(db, userId, projectId);
 
 	if (!projectAccess || projectAccess.deletedAt !== null) {
-		error(404, `Project "${projectId}" not found`);
+		throw new NotFound(`Project "${projectId}" not found`);
 	}
 
 	if (projectAccess.disabled) {
-		error(403, 'This project has been disabled');
+		throw new Forbidden('This project has been disabled');
 	}
 
 	if (!(projectAccess.role && hasProjectRole(projectAccess.role, minLevel))) {
-		error(403, 'Insufficient project permissions');
+		throw new Forbidden('Insufficient project permissions');
 	}
+}
+
+export async function projectExists(db: Database, userId: string, projectId: string) {
+	const projectAccess = await loadProjectAccess(db, userId, projectId);
+	return projectAccess !== null && projectAccess.deletedAt === null;
 }
 
 export async function getProjectMemberRole(

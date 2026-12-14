@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
+import { Invalid, NotFound } from 'stack-shared/errors';
 import { requireUser } from '#lib/server/auth-context.js';
 import { sshKeys } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 import { withIdempotency } from '#lib/server/idempotency.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 
@@ -31,23 +31,23 @@ export async function createSshKey(params: CreateSshKeyInput) {
 
 	const parts = params.publicKey.trim().split(WHITESPACE_PATTERN);
 	if (parts.length < 2) {
-		error(400, 'Invalid SSH public key format');
+		throw new Invalid('Invalid SSH public key format');
 	}
 
 	const [, keyData] = parts;
 	let raw: Uint8Array;
 	try {
 		raw = Uint8Array.from(atob(keyData), (c) => c.charCodeAt(0));
-	} catch {
-		error(400, 'Invalid SSH public key: key data is not valid base64');
+	} catch (cause) {
+		throw new Invalid('Invalid SSH public key: key data is not valid base64', { cause });
 	}
 
 	let fingerprint: string;
 	try {
 		const hash = await crypto.subtle.digest('SHA-256', raw as BufferSource);
 		fingerprint = `SHA256:${btoa(String.fromCharCode(...new Uint8Array(hash))).replace(TRAILING_PADDING_PATTERN, '')}`;
-	} catch {
-		error(400, 'Invalid SSH public key: could not compute fingerprint');
+	} catch (cause) {
+		throw new Invalid('Invalid SSH public key: could not compute fingerprint', { cause });
 	}
 
 	const userId = user.id;
@@ -82,7 +82,7 @@ export async function deleteSshKey(params: DeleteSshKeyInput) {
 	});
 
 	if (!key) {
-		error(404, 'SSH key not found');
+		throw new NotFound('SSH key not found');
 	}
 
 	await db.delete(sshKeys).where(and(eq(sshKeys.id, params.keyId), eq(sshKeys.userId, user.id)));

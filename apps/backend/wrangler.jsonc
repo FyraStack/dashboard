@@ -4,7 +4,7 @@
 	"account_id": "b5233d7eddf19b9902e2afab0a73ac11",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-04-05",
-	"compatibility_flags": ["nodejs_compat"],
+	"compatibility_flags": ["nodejs_compat", "enhanced_error_serialization"],
 	"minify": true,
 	"workers_dev": false,
 	"triggers": {

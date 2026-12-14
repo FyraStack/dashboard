@@ -1,3 +1,4 @@
+import { Unavailable } from 'stack-shared/errors';
 import { initAuth } from '#lib/server/auth.js';
 import { runInBackground } from '#lib/server/background.js';
 import {
@@ -11,7 +12,6 @@ import {
 	announceDiscordEvent,
 	eventColors
 } from '#lib/server/discord-events.js';
-import { error } from '#lib/server/http.js';
 
 export function toProjectName(name: string) {
 	return name.trim() || 'Untitled Project';
@@ -39,7 +39,7 @@ export async function createOwnedProject(
 		body: { name, slug, userId: ownerUserId }
 	});
 	if (!org) {
-		error(502, 'Failed to create project');
+		throw new Unavailable('Failed to create project');
 	}
 
 	await ensureLocalProjectBillingCustomer(org.id);

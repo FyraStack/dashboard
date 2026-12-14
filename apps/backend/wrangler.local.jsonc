@@ -3,7 +3,7 @@
 	"name": "stack-backend",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-04-05",
-	"compatibility_flags": ["nodejs_compat"],
+	"compatibility_flags": ["nodejs_compat", "enhanced_error_serialization"],
 	"vars": {
 		"EMAIL_FROM_ADDRESS": "no-reply@example.com",
 		"EMAIL_FROM_NAME": "Fyra Stack",

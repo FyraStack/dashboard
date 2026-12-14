@@ -1,5 +1,5 @@
 import { and, desc, eq, gt, lte } from 'drizzle-orm';
-import type { StackError } from 'stack-shared/errors';
+import { Conflict, Invalid, NotFound, type StackError, Unavailable } from 'stack-shared/errors';
 import { err, ok, type Result } from 'stack-shared/result';
 import { requireAdminUser } from '#lib/server/auth-context.js';
 import {
@@ -11,7 +11,6 @@ import { estimatedCost, reversalIdempotencyKey } from '#lib/server/billing/usage
 import { organization } from '#lib/server/db/auth.schema.js';
 import type { Database } from '#lib/server/db/index.js';
 import { billingMeters, billingUsageEvents, vms, vmTypes } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 
 export interface VmBillingUsage {
 	billedHours: number;
@@ -38,7 +37,7 @@ async function computeVmUsage(
 	vmId: string,
 	periodStart: number,
 	periodEnd: number
-): Promise<VmBillingUsage> {
+): Promise<VmBillingUsage | null> {
 	const [vm] = await db
 		.select({
 			id: vms.id,
@@ -54,7 +53,7 @@ async function computeVmUsage(
 		.where(eq(vms.id, vmId))
 		.limit(1);
 	if (!vm) {
-		error(404, `VM "${vmId}" not found`);
+		return null;
 	}
 
 	const events = await db
@@ -114,10 +113,10 @@ async function computeVmUsage(
 
 function validateWindow(periodStart: number, periodEnd: number) {
 	if (periodStart >= periodEnd) {
-		error(400, 'The window start must be before its end');
+		throw new Invalid('The window start must be before its end');
 	}
 	if (periodEnd > Date.now() + 60_000) {
-		error(400, 'The window cannot end in the future');
+		throw new Invalid('The window cannot end in the future');
 	}
 }
 
@@ -156,14 +155,17 @@ export async function reverseVmBillingUsage(
 	validateWindow(params.periodStart, params.periodEnd);
 
 	const usage = await computeVmUsage(db, params.vmId, params.periodStart, params.periodEnd);
+	if (!usage) {
+		throw new NotFound(`VM "${params.vmId}" not found`);
+	}
 	if (usage.reversibleHours <= 0) {
-		error(400, 'No reversible usage in this window');
+		throw new Conflict('No reversible usage in this window');
 	}
 	if (!usage.featureId) {
-		error(400, 'This VM has no billing feature to reverse against');
+		throw new Unavailable('This VM has no billing feature to reverse against');
 	}
 	if (!usage.projectId) {
-		error(400, 'This VM has no project to credit');
+		throw new Conflict('This VM has no project to credit');
 	}
 
 	const meter = await db.query.billingMeters.findFirst({

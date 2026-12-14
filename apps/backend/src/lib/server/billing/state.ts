@@ -1,10 +1,9 @@
 import { eq } from 'drizzle-orm';
-import type { StackError } from 'stack-shared/errors';
+import { Conflict, type StackError } from 'stack-shared/errors';
 import { err, ok, type Result, unwrapOrThrow } from 'stack-shared/result';
 import { initDrizzle } from '#lib/server/db/index.js';
 import { projectBillingCustomers } from '#lib/server/db/schema.js';
 import { errorMessage } from '#lib/server/errors.js';
-import { HttpError } from '#lib/server/http.js';
 import { autumnStatus, createAutumnClient, defaultPlanId, isBillingConfigured } from './autumn.ts';
 import { isProjectBillingExempt } from './exemption.ts';
 
@@ -118,8 +117,5 @@ export async function checkProjectBillingActive(
 }
 
 export async function requireProjectBillingActive(projectId: string) {
-	return unwrapOrThrow(
-		await checkProjectBillingActive(projectId),
-		(e) => new HttpError(402, e.message)
-	);
+	return unwrapOrThrow(await checkProjectBillingActive(projectId), (e) => new Conflict(e.message));
 }

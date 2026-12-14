@@ -4,6 +4,7 @@ import type {
 	VerificationMethod,
 	VerificationMethodMismatchError
 } from 'stack-shared/auth';
+import { Conflict, NotFound } from 'stack-shared/errors';
 import { ok, type Result } from 'stack-shared/result';
 import AdminProjectDeletionCodeEmail from '#lib/emails/admin-project-deletion-code.svelte';
 import {
@@ -17,7 +18,6 @@ import { member, organization, user } from '#lib/server/db/auth.schema.js';
 import type { Database } from '#lib/server/db/index.js';
 import { projectBillingCustomers, vms, volumes } from '#lib/server/db/schema.js';
 import { sendRenderedEmail } from '#lib/server/email.js';
-import { error } from '#lib/server/http.js';
 import { withIdempotency } from '#lib/server/idempotency.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import { createOwnedProject, toProjectName } from '#lib/server/project-creation.js';
@@ -83,7 +83,7 @@ async function requireLiveProject(db: Database, projectId: string) {
 		where: and(eq(organization.id, projectId), isNull(organization.deletedAt))
 	});
 	if (!project) {
-		error(404, 'Project not found');
+		throw new NotFound('Project not found');
 	}
 	return project;
 }
@@ -198,7 +198,7 @@ export async function createAdminProject(params: CreateAdminProjectInput) {
 
 	const owner = await db.query.user.findFirst({ where: eq(user.id, params.ownerUserId) });
 	if (!owner) {
-		error(404, 'User not found');
+		throw new NotFound('User not found');
 	}
 
 	const name = toProjectName(params.name);
@@ -218,7 +218,7 @@ export async function createAdminVm(params: CreateAdminVmInput) {
 
 	const project = await requireLiveProject(db, params.projectId);
 	if (project.disabled) {
-		error(400, 'This project is disabled');
+		throw new Conflict('This project is disabled');
 	}
 
 	const { billingExempt } = await requireProjectBillingActive(params.projectId);
@@ -328,7 +328,7 @@ export async function getOrganizationResources(params: GetOrganizationResourcesI
 		where: eq(organization.id, params.orgId)
 	});
 	if (!target) {
-		error(404, 'Organization not found');
+		return null;
 	}
 
 	const [vmsData, volumesData] = await Promise.all([

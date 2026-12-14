@@ -1,10 +1,16 @@
 import { env } from 'cloudflare:workers';
-import { decodeHttpError, type HttpErrorPayload } from 'stack-shared/http-error';
+import {
+	Forbidden,
+	httpStatusFor,
+	readStackError,
+	type StackError,
+	type ThrownCode,
+	Unavailable
+} from 'stack-shared/errors';
 import { serialConsoleBasePath } from 'stack-shared/routes';
 import { requireUser } from '#lib/server/auth-context.js';
 import { proxmox } from '#lib/server/backends/index.js';
 import { getFeatureFlags } from '#lib/server/feature-flags.js';
-import { error } from '#lib/server/http.js';
 import { inScope } from '#lib/server/scope.js';
 import {
 	type SerialConsoleTarget,
@@ -18,7 +24,7 @@ async function authorizeSerialConsole(vmId: string): Promise<SerialConsoleTarget
 	const { db, user } = requireUser();
 	const flags = await getFeatureFlags();
 	if (!flags.vpsConsole) {
-		error(404, 'The serial console is not available');
+		throw new Forbidden('The serial console is not available');
 	}
 
 	const row = await requireAccessibleVm(db, user, vmId, 'read_write');
@@ -28,17 +34,17 @@ async function authorizeSerialConsole(vmId: string): Promise<SerialConsoleTarget
 		proxmoxNode: row.proxmoxNode ?? undefined
 	});
 	if (!live.proxmoxNode || live.proxmoxId === undefined) {
-		error(503, 'The serial console is unavailable for this server');
+		throw new Unavailable('The serial console is unavailable for this server');
 	}
 
 	return { node: live.proxmoxNode, vmid: live.proxmoxId };
 }
 
-function rejectWithStatus({ status, message }: HttpErrorPayload) {
+function reject({ code, message }: StackError<ThrownCode>) {
 	const { 0: client, 1: server } = new WebSocketPair();
 	server.accept();
 	server.send(JSON.stringify({ type: 'status', state: 'closed', message }));
-	server.close(REJECTION_CLOSE_CODE_BASE + status, message.slice(0, 120));
+	server.close(REJECTION_CLOSE_CODE_BASE + httpStatusFor(code), message.slice(0, 120));
 	return new Response(null, { status: 101, webSocket: client });
 }
 
@@ -73,8 +79,11 @@ export async function connectSerialConsole(request: Request) {
 			authorizeSerialConsole(vmId)
 		);
 	} catch (cause) {
-		return rejectWithStatus(
-			decodeHttpError(cause) ?? { status: 500, message: 'The serial console is unavailable' }
+		return reject(
+			readStackError(cause) ?? {
+				code: 'unavailable',
+				message: 'The serial console is unavailable'
+			}
 		);
 	}
 

@@ -1,12 +1,12 @@
 import { and, eq, ne } from 'drizzle-orm';
+import { Conflict, Invalid } from 'stack-shared/errors';
 import { type PermissionLevel, type ProjectRole, projectRoles } from 'stack-shared/project-roles';
 import { initAuth } from '#lib/server/auth.js';
-import { requireProjectAccess, requireUser } from '#lib/server/auth-context.js';
+import { projectExists, requireProjectAccess, requireUser } from '#lib/server/auth-context.js';
 import { runInBackground } from '#lib/server/background.js';
 import { updateProjectCustomer } from '#lib/server/billing/customers.js';
 import { context } from '#lib/server/context.js';
 import { member, organization } from '#lib/server/db/auth.schema.js';
-import { error } from '#lib/server/http.js';
 import { withIdempotency } from '#lib/server/idempotency.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import { createOwnedProject, toProjectName } from '#lib/server/project-creation.js';
@@ -98,8 +98,11 @@ export async function listProjects(): Promise<ProjectListResult> {
 	}) satisfies ProjectListResult;
 }
 
-export async function getProject(input: GetProjectInput): Promise<ProjectDetails> {
+export async function getProject(input: GetProjectInput): Promise<ProjectDetails | null> {
 	const { db, user } = requireUser();
+	if (!(await projectExists(db, user.id, input.projectId))) {
+		return null;
+	}
 	await requireProjectAccess(db, user.id, input.projectId);
 
 	const org = await db.query.organization.findFirst({
@@ -108,7 +111,7 @@ export async function getProject(input: GetProjectInput): Promise<ProjectDetails
 	});
 
 	if (!org) {
-		error(404, 'Project not found');
+		return null;
 	}
 
 	const owner =
@@ -200,7 +203,7 @@ export async function updateMemberRole(input: UpdateMemberRoleInput): Promise<vo
 	await requireProjectAccess(db, user.id, input.projectId, 'admin');
 
 	if (!assignableMemberRoles.includes(input.permissions)) {
-		error(400, 'Invalid project role');
+		throw new Invalid('Invalid project role');
 	}
 
 	const [updated] = await db
@@ -215,7 +218,7 @@ export async function updateMemberRole(input: UpdateMemberRoleInput): Promise<vo
 		)
 		.returning({ id: member.id });
 	if (!updated) {
-		error(400, "That member's role can't be changed");
+		throw new Conflict("That member's role can't be changed");
 	}
 	captureServerEvent(
 		'project_member_role_updated',
@@ -235,7 +238,7 @@ export async function removeMember(input: RemoveMemberInput): Promise<void> {
 		return;
 	}
 	if (target.role === 'owner') {
-		error(400, 'Project owner cannot be removed');
+		throw new Conflict('Project owner cannot be removed');
 	}
 
 	await db.delete(member).where(and(eq(member.id, target.id), ne(member.role, 'owner')));

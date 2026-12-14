@@ -1,4 +1,4 @@
-import { error } from '#lib/server/http.js';
+import { Unavailable } from 'stack-shared/errors';
 import {
 	createAutumnClient,
 	creditsFeatureId,
@@ -53,7 +53,7 @@ export async function purchaseProjectCredits(
 	const featureId = creditsFeatureId();
 	const planId = defaultPlanId();
 	if (!(isBillingConfigured() && featureId && planId)) {
-		error(501, 'Credit purchases are not configured in this environment.');
+		throw new Unavailable('Credit purchases are not configured in this environment.');
 	}
 
 	await ensureProjectCustomer(projectId);

@@ -1,3 +1,4 @@
+import { error } from '@sveltejs/kit';
 import { dependencies } from '#lib/dependencies.js';
 import { requireFeature } from '#lib/feature-gate.js';
 import { getAdminTicket } from '#lib/remote/admin-support.remote.js';
@@ -8,7 +9,11 @@ export const load: PageServerLoad = async ({ depends, params, parent }) => {
 	depends(dependencies.admin.tickets);
 	await requireFeature(parent, 'support');
 
-	const { messages, ...ticket } = await getAdminTicket({ ticketId: params.ticketid });
+	const detail = await getAdminTicket({ ticketId: params.ticketid });
+	if (!detail) {
+		error(404, 'Ticket not found');
+	}
+	const { messages, ...ticket } = detail;
 
 	return {
 		ticket,

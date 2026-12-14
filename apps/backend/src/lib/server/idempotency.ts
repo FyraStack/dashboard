@@ -1,8 +1,8 @@
 import { and, eq, inArray, lt, or } from 'drizzle-orm';
+import { Conflict } from 'stack-shared/errors';
 import { type RequestDetails, requestFingerprint } from 'stack-shared/request-fingerprint';
 import { type Database, initDrizzle } from '#lib/server/db/index.js';
 import { idempotencyKeys } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 
 const COMPLETED_TTL_MS = 24 * 60 * 60 * 1000;
 const ABANDONED_PENDING_MS = 60 * 60 * 1000;
@@ -34,13 +34,12 @@ export async function withIdempotency<T extends JsonResult>(
 			.where(eq(idempotencyKeys.key, key))
 			.limit(1);
 		if (existing && existing.fingerprint !== fingerprint) {
-			error(422, 'This request was already submitted with different details.');
+			throw new Conflict('This request was already submitted with different details.');
 		}
 		if (existing?.status === 'completed' && existing.result !== null) {
 			return JSON.parse(existing.result) as T;
 		}
-		error(
-			409,
+		throw new Conflict(
 			'This request has already started. Check its status before submitting another. If it remains unresolved, contact support.'
 		);
 	}

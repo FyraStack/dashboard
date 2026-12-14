@@ -1,19 +1,18 @@
 import { eq } from 'drizzle-orm';
-import type { StackError } from 'stack-shared/errors';
+import { Conflict, NotFound, type StackError } from 'stack-shared/errors';
 import type { PermissionLevel } from 'stack-shared/project-roles';
 import { type Err, err, ok, type Result, unwrapOrThrow } from 'stack-shared/result';
 import { requireAdmin, requireProjectAccess } from '#lib/server/auth-context.js';
 import type { AppUser } from '#lib/server/context.js';
 import type { Database } from '#lib/server/db/index.js';
 import { vms } from '#lib/server/db/schema.js';
-import { error, HttpError } from '#lib/server/http.js';
 
 type VmRow = typeof vms.$inferSelect;
 
 export async function requireVm(db: Database, vmId: string) {
 	const row = await db.query.vms.findFirst({ where: eq(vms.id, vmId), with: { vmType: true } });
 	if (!row) {
-		error(404, `VM "${vmId}" not found`);
+		throw new NotFound(`VM "${vmId}" not found`);
 	}
 	return row;
 }
@@ -79,7 +78,7 @@ export function checkMutable(vm: VmGuardFields): Result<void, VmNotReadyError> {
 }
 
 function toConflict(e: VmNotReadyError) {
-	return new HttpError(409, e.message);
+	return new Conflict(e.message);
 }
 
 export function assertPowerable(vm: VmGuardFields) {

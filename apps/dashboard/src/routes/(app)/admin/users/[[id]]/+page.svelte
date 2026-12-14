@@ -64,8 +64,8 @@
 
 	type SavingField = 'admin' | 'billingExempt' | 'disabled' | 'twoFactor';
 	type ResourceType = 'session' | 'account' | 'org' | 'sshKey' | 'apiToken';
-	type UserResources = Awaited<ReturnType<typeof getUserResources>>;
-	type OrganizationResources = Awaited<ReturnType<typeof getOrganizationResources>>;
+	type UserResources = NonNullable<Awaited<ReturnType<typeof getUserResources>>>;
+	type OrganizationResources = NonNullable<Awaited<ReturnType<typeof getOrganizationResources>>>;
 
 	const resourceViews: Record<
 		ResourceType,
@@ -324,6 +324,9 @@
 			const query = getUserResources({ userId });
 			await query.refresh();
 			resources = await query;
+			if (!resources) {
+				errorMessage = 'User not found';
+			}
 		} catch (err) {
 			errorMessage = getErrorMessage(err, 'Failed to load resources');
 		} finally {
@@ -339,6 +342,9 @@
 			const query = getOrganizationResources({ orgId: org.id });
 			await query.refresh();
 			orgResources = await query;
+			if (!orgResources) {
+				errorMessage = 'Organization not found';
+			}
 		} catch (err) {
 			errorMessage = getErrorMessage(err, 'Failed to load organization resources');
 		} finally {

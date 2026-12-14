@@ -1,3 +1,4 @@
+import { Forbidden } from 'stack-shared/errors';
 import { projectBillingPath } from 'stack-shared/routes';
 import {
 	getProjectMemberRole,
@@ -9,7 +10,6 @@ import { attachDefaultProjectPlan, refreshProjectBilling } from '#lib/server/bil
 import { getProjectBillingOverview } from '#lib/server/billing/overview.js';
 import { consumeBillingSetupToken } from '#lib/server/billing/setup-token.js';
 import { context } from '#lib/server/context.js';
-import { error } from '#lib/server/http.js';
 
 export interface LoadProjectBillingPageInput {
 	billingSetupToken?: string;
@@ -36,7 +36,7 @@ export async function loadProjectBillingPage(
 	if (input.billingSetupToken) {
 		const billingPath = projectBillingPath(input.projectId);
 		if (role !== 'owner') {
-			error(403, 'Project owner permission required');
+			throw new Forbidden('Project owner permission required');
 		}
 
 		const grant = await consumeBillingSetupToken(

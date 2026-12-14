@@ -1,6 +1,7 @@
 import { env, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 import { and, eq, sql } from 'drizzle-orm';
 import type { NetworkingMode } from 'stack-shared/compute';
+import { NotFound, Unavailable } from 'stack-shared/errors';
 import { proxmox, type VmCreateParams } from '#lib/server/backends/index.js';
 import { isBillingConfigured } from '#lib/server/billing/autumn.js';
 import {
@@ -17,7 +18,6 @@ import {
 	eventColors
 } from '#lib/server/discord-events.js';
 import { errorMessage } from '#lib/server/errors.js';
-import { error } from '#lib/server/http.js';
 import {
 	allocateVmNetworking,
 	findIpv4Allocation,
@@ -173,15 +173,15 @@ async function provisionVm(db: Database, input: ProvisionVmInput) {
 			: null
 	]);
 	if (!vmType) {
-		error(400, `VM type "${input.vmTypeId}" not found`);
+		throw new NotFound(`VM type "${input.vmTypeId}" not found`);
 	}
 	if (isBillingConfigured() && !vmType.autumnFeatureId) {
-		error(400, `VM type "${vmType.name}" is missing an Autumn feature ID`);
+		throw new Unavailable(`VM type "${vmType.name}" is missing an Autumn feature ID`);
 	}
 	const featureId = vmType.autumnFeatureId;
 
 	if (input.imageId && !baseImage) {
-		error(400, `Image "${input.imageId}" not found`);
+		throw new NotFound(`Image "${input.imageId}" not found`);
 	}
 
 	const now = Date.now();

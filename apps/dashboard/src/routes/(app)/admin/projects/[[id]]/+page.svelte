@@ -294,7 +294,7 @@
 			const resourcesQuery = getUserResources({ userId: ownerId });
 			await resourcesQuery.refresh();
 			const resources = await resourcesQuery;
-			createVmOwnerKeys = resources.sshKeys;
+			createVmOwnerKeys = resources?.sshKeys ?? [];
 		} catch {
 			createVmOwnerKeys = [];
 		} finally {

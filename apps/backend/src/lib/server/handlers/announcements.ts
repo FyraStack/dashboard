@@ -4,9 +4,9 @@ import {
 	announcementImageTypes,
 	MAX_ANNOUNCEMENT_IMAGE_BYTES
 } from 'stack-shared/announcements';
+import { Invalid, NotFound } from 'stack-shared/errors';
 import { requireAdmin, requireAdminUser, requireUser } from '#lib/server/auth-context.js';
 import { announcementReads, announcements, userPreferences } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 
 const MAX_UNREAD_SHOWN = 10;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -55,12 +55,12 @@ function normalizeAnnouncement(input: AnnouncementInput) {
 	const title = input.title.trim();
 	const body = input.body.trim();
 	if (!(title && body)) {
-		error(400, 'Title and body are required');
+		throw new Invalid('Title and body are required');
 	}
 
 	const linkUrl = input.linkUrl?.trim() || null;
 	if (linkUrl && !isWebUrl(linkUrl)) {
-		error(400, 'Link must be an http(s) URL');
+		throw new Invalid('Link must be an http(s) URL');
 	}
 
 	return {
@@ -84,13 +84,13 @@ function normalizeImage(image: AnnouncementImageInput | null | undefined) {
 		return { imageData: null, imageType: null };
 	}
 	if (!announcementImageTypes.includes(image.type)) {
-		error(400, 'Image must be a PNG, JPEG, WebP, or GIF');
+		throw new Invalid('Image must be a PNG, JPEG, WebP, or GIF');
 	}
 	if (image.data.length === 0 || image.data.length % 4 !== 0 || !BASE64_PATTERN.test(image.data)) {
-		error(400, 'Image data must be base64');
+		throw new Invalid('Image data must be base64');
 	}
 	if (decodedBase64Bytes(image.data) > MAX_ANNOUNCEMENT_IMAGE_BYTES) {
-		error(400, 'Image must be 1 MB or smaller');
+		throw new Invalid('Image must be 1 MB or smaller');
 	}
 	return { imageData: image.data, imageType: image.type };
 }
@@ -232,7 +232,7 @@ export async function updateAnnouncement({ announcementId, ...input }: UpdateAnn
 		where: eq(announcements.id, announcementId)
 	});
 	if (!existing) {
-		error(404, 'Announcement not found');
+		throw new NotFound('Announcement not found');
 	}
 
 	const now = Date.now();
@@ -255,7 +255,7 @@ export async function deleteAnnouncement({ announcementId }: DeleteAnnouncementI
 		.where(eq(announcements.id, announcementId))
 		.returning({ id: announcements.id });
 	if (deleted.length === 0) {
-		error(404, 'Announcement not found');
+		throw new NotFound('Announcement not found');
 	}
 }
 
@@ -272,7 +272,7 @@ export async function getAnnouncementImage({ announcementId }: AnnouncementImage
 		.where(eq(announcements.id, announcementId))
 		.limit(1);
 	if (!(row?.data && row.type)) {
-		error(404, 'Image not found');
+		return null;
 	}
 	if (row.publishedAt === null) {
 		await requireAdmin(db, user.id);

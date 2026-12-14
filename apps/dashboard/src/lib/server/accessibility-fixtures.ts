@@ -14,7 +14,7 @@ import type {
 	Vm
 } from 'stack-backend';
 import type { AppSession, AppUser } from 'stack-backend/types';
-import { encodeHttpError } from 'stack-shared/http-error';
+import { NotFound } from 'stack-shared/errors';
 
 export const accessibilityFixtureProjectId = 'accessibility-project';
 export const accessibilityFixtureServerId = 'accessibility-server';
@@ -95,7 +95,7 @@ const serverProxmoxNode = 'fixture-node';
 const serverIpv4 = '192.0.2.10';
 const serverIpv6 = '2001:db8::10';
 
-type Server = Resolved<Vm['get']>;
+type Server = NonNullable<Resolved<Vm['get']>>;
 
 const vmType: NonNullable<Server['vmType']> = {
 	name: 'Starter',
@@ -364,7 +364,7 @@ const campaignEditorHtml = [
 ].join('');
 
 function notFound(what: string): never {
-	throw encodeHttpError({ status: 404, message: `${what} not found` });
+	throw new NotFound(`${what} not found`);
 }
 
 function strict<T extends object>(path: string, implemented: T): T {

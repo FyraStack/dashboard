@@ -1,4 +1,5 @@
 import { applyPlaceholders, fieldToken } from 'stack-shared/email-campaign';
+import { Invalid } from 'stack-shared/errors';
 import {
 	CAMPAIGN_BATCH_SIZE,
 	type CampaignTemplate,
@@ -8,7 +9,6 @@ import {
 import { requireAdminUser } from '#lib/server/auth-context.js';
 import { emailToPlainText, renderEmail, sendEmail } from '#lib/server/email.js';
 import { errorMessage } from '#lib/server/errors.js';
-import { error } from '#lib/server/http.js';
 import { withIdempotency } from '#lib/server/idempotency.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -44,7 +44,7 @@ export interface CampaignTemplateCatalog {
 function resolveTemplate(key: string) {
 	const template = campaignTemplates.find((entry) => entry.key === key);
 	if (!template) {
-		error(400, 'Unknown email template');
+		throw new Invalid('Unknown email template');
 	}
 	return template;
 }
@@ -118,8 +118,8 @@ export async function previewCampaignEmail(params: PreviewCampaignEmailInput) {
 		const subject = applyPlaceholders(params.subject, params.row).trim();
 		const html = await renderCampaignHtml(template, params.fields, params.row);
 		return { subject, html };
-	} catch (err) {
-		error(400, errorMessage(err));
+	} catch (cause) {
+		throw new Invalid(errorMessage(cause), { cause });
 	}
 }
 
@@ -127,10 +127,10 @@ export async function sendCampaignEmails(params: SendCampaignEmailsInput) {
 	const { db, user } = await requireAdminUser();
 	const template = resolveTemplate(params.template);
 	if (params.rows.length === 0) {
-		error(400, 'No recipients provided');
+		throw new Invalid('No recipients provided');
 	}
 	if (params.rows.length > CAMPAIGN_BATCH_SIZE) {
-		error(400, `Send at most ${CAMPAIGN_BATCH_SIZE} recipients per batch`);
+		throw new Invalid(`Send at most ${CAMPAIGN_BATCH_SIZE} recipients per batch`);
 	}
 
 	return withIdempotency(

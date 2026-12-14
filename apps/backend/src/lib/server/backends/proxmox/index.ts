@@ -864,7 +864,7 @@ export class ProxmoxBackend {
 			cores: params.cores,
 			sockets: 1,
 			memory: params.memoryMb,
-			cpu: this.options.vmCpuType ?? 'x86-64-v4',
+			cpu: this.options.vmCpuType || 'x86-64-v4',
 			ostype: 'l26',
 			bios: 'ovmf',
 			machine: 'q35',

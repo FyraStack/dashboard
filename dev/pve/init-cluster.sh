@@ -66,6 +66,17 @@ if ! pve pvesh get /storage/stack-volumes >/dev/null 2>&1; then
 		--path /shared/stack --content images,iso,snippets,import --shared 1
 fi
 
+dev_image=Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2
+dev_image_sha256=50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0
+dev_image_path=/shared/stack/import/$dev_image
+if ! pve test -f "$dev_image_path"; then
+	echo "downloading $dev_image (once)"
+	pve curl -fL --retry 3 -o "$dev_image_path.part" \
+		"https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/$dev_image"
+	pve sh -c "echo '$dev_image_sha256  $dev_image_path.part' | sha256sum -c --quiet"
+	pve mv "$dev_image_path.part" "$dev_image_path"
+fi
+
 if ! pve pvesh get /cluster/firewall/groups/stack-dev >/dev/null 2>&1; then
 	pve pvesh create /cluster/firewall/groups --group stack-dev
 fi

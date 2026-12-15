@@ -29,7 +29,7 @@ const TRAILING_SLASHES = /\/+$/;
 const RBD_RM_IMAGE = /rbd rm '([^']+)'/;
 const DISK_SIZE_OPTION = /(?:^|,)size=(\d+(?:\.\d+)?)([KMGT]?)(?:,|$)/i;
 
-const VM_DISK_STORAGE = 'stack-volumes';
+const VM_DISK_STORAGE = 'stack-volumes-ec';
 const TENANT_POOL = 'stack-tenants';
 const VM_BRIDGE = 'public';
 const VM_NET_RATE_MBPS = 128;

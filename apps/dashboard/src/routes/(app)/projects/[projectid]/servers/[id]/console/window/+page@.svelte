@@ -25,6 +25,11 @@
 				{getErrorMessage(vmQuery.error, 'This server could not be loaded')}
 			</p>
 		</div>
+	{:else if vmQuery.current === null}
+		<div class="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+			<TerminalIcon class="h-8 w-8 text-muted-foreground" />
+			<p class="text-sm text-foreground">This server could not be found</p>
+		</div>
 	{:else}
 		<div class="flex flex-1 items-center justify-center">
 			<Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />

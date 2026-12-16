@@ -1,6 +1,13 @@
 import { env } from 'cloudflare:workers';
 import { and, eq, gt, isNull, lt, type SQL } from 'drizzle-orm';
-import { decodeHttpError } from 'stack-shared/http-error';
+import {
+	Forbidden,
+	httpStatusFor,
+	Invalid,
+	NotFound,
+	RateLimited,
+	readStackError
+} from 'stack-shared/errors';
 import { supportAttachmentNameHeader, supportAttachmentsPath } from 'stack-shared/routes';
 import {
 	MAX_TICKET_ATTACHMENT_BYTES,
@@ -16,7 +23,6 @@ import {
 } from '#lib/server/db/schema.js';
 import { getFeatureFlags } from '#lib/server/feature-flags.js';
 import { isStaff, requireCustomerTicket } from '#lib/server/handlers/support.js';
-import { error } from '#lib/server/http.js';
 import { inScope } from '#lib/server/scope.js';
 
 const ABANDONED_UPLOAD_AGE_MS = 86_400_000;
@@ -30,7 +36,7 @@ function objectKey(attachmentId: string) {
 async function requireSupportEnabled() {
 	const { support } = await getFeatureFlags();
 	if (!support) {
-		error(404, 'Not found');
+		throw new Forbidden('Support is not available');
 	}
 }
 
@@ -39,18 +45,18 @@ function attachmentName(request: Request) {
 	let name: string;
 	try {
 		name = decodeURIComponent(encoded).trim();
-	} catch {
-		error(400, 'Attachment name is not valid');
+	} catch (cause) {
+		throw new Invalid('Attachment name is not valid', { cause });
 	}
 	if (!name || name.length > MAX_TICKET_ATTACHMENT_NAME_LENGTH) {
-		error(400, 'Attachment name is not valid');
+		throw new Invalid('Attachment name is not valid');
 	}
 	return name;
 }
 
 function requireAllowedSize(bytes: number) {
 	if (bytes > MAX_TICKET_ATTACHMENT_BYTES) {
-		error(413, 'Attachment is too large');
+		throw new Invalid('Attachment is too large');
 	}
 }
 
@@ -64,7 +70,7 @@ async function requireUploadCapacity(db: Database, userId: string) {
 		)
 	);
 	if (pending >= MAX_PENDING_UPLOADS) {
-		error(429, 'Too many files uploaded without being sent. Try again later.');
+		throw new RateLimited('Too many files uploaded without being sent. Try again later.');
 	}
 }
 
@@ -112,11 +118,11 @@ async function requireReadableAttachment(db: Database, userId: string, attachmen
 		.where(eq(supportTicketAttachments.id, attachmentId))
 		.limit(1);
 	if (!attachment) {
-		error(404, 'Attachment not found');
+		throw new NotFound('Attachment not found');
 	}
 	if (attachment.ticketId === null) {
 		if (attachment.uploaderUserId !== userId) {
-			error(404, 'Attachment not found');
+			throw new NotFound('Attachment not found');
 		}
 		return attachment;
 	}
@@ -124,7 +130,7 @@ async function requireReadableAttachment(db: Database, userId: string, attachmen
 		return attachment;
 	}
 	if (attachment.internal) {
-		error(404, 'Attachment not found');
+		throw new NotFound('Attachment not found');
 	}
 	await requireCustomerTicket(db, userId, attachment.ticketId);
 	return attachment;
@@ -136,7 +142,7 @@ async function downloadAttachment(attachmentId: string) {
 	const attachment = await requireReadableAttachment(db, viewer.id, attachmentId);
 	const object = await env.SUPPORT_ATTACHMENTS.get(objectKey(attachmentId));
 	if (!object) {
-		error(404, 'Attachment not found');
+		throw new NotFound('Attachment not found');
 	}
 
 	return new Response(object.body, {
@@ -171,13 +177,12 @@ export async function handleSupportAttachmentRequest(request: Request) {
 	try {
 		return await routeAttachmentRequest(request);
 	} catch (cause) {
-		const httpError = decodeHttpError(cause);
-		if (!httpError) {
+		const known = readStackError(cause);
+		if (!known) {
 			console.error('Support attachment request failed', cause);
+			return new Response('Attachment request failed', { status: 500 });
 		}
-		return new Response(httpError?.message ?? 'Attachment request failed', {
-			status: httpError?.status ?? 500
-		});
+		return new Response(known.message, { status: httpStatusFor(known.code) });
 	}
 }
 

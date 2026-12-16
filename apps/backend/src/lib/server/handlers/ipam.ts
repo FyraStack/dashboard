@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
+import { Conflict, NotFound } from 'stack-shared/errors';
 import { ok, type Result } from 'stack-shared/result';
 import { requireAdminUser } from '#lib/server/auth-context.js';
 import { ipamAllocations, ipamPrefixes } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 import {
 	type IpamPrefixFieldError,
 	listIpamPrefixesWithStats,
@@ -67,7 +67,7 @@ export async function updateIpamPrefix(
 		where: eq(ipamPrefixes.id, params.prefixId)
 	});
 	if (!existing) {
-		error(404, 'IPAM prefix not found');
+		throw new NotFound('IPAM prefix not found');
 	}
 
 	const result = normalizeIpamPrefixInput(params);
@@ -81,7 +81,7 @@ export async function updateIpamPrefix(
 			where: eq(ipamAllocations.ipamPrefixId, params.prefixId)
 		});
 		if (allocation) {
-			error(400, 'IPv6 allocation mode cannot be changed with active allocations');
+			throw new Conflict('IPv6 allocation mode cannot be changed with active allocations');
 		}
 	}
 
@@ -103,7 +103,7 @@ export async function setIpamPrefixDisabled(params: SetIpamPrefixDisabledInput) 
 		.returning();
 
 	if (!updated) {
-		error(404, 'IPAM prefix not found');
+		throw new NotFound('IPAM prefix not found');
 	}
 	return updated;
 }
@@ -114,14 +114,14 @@ export async function deleteIpamPrefix(params: DeleteIpamPrefixInput) {
 		where: eq(ipamPrefixes.id, params.prefixId)
 	});
 	if (!existing) {
-		error(404, 'IPAM prefix not found');
+		throw new NotFound('IPAM prefix not found');
 	}
 
 	const allocation = await db.query.ipamAllocations.findFirst({
 		where: eq(ipamAllocations.ipamPrefixId, params.prefixId)
 	});
 	if (allocation) {
-		error(400, 'Prefixes with active allocations cannot be deleted');
+		throw new Conflict('Prefixes with active allocations cannot be deleted');
 	}
 
 	await db.delete(ipamPrefixes).where(eq(ipamPrefixes.id, params.prefixId));

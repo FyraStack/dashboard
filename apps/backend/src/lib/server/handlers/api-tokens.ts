@@ -1,10 +1,9 @@
 import { and, eq } from 'drizzle-orm';
-import type { StackError } from 'stack-shared/errors';
+import { NotFound, type StackError } from 'stack-shared/errors';
 import { sha256Hex, toHex } from 'stack-shared/hash';
 import { err, ok, type Result } from 'stack-shared/result';
 import { requireUser } from '#lib/server/auth-context.js';
 import { apiTokens } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 import { withIdempotency } from '#lib/server/idempotency.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 
@@ -87,7 +86,7 @@ export async function revokeApiToken(params: RevokeApiTokenInput) {
 	});
 
 	if (!token) {
-		error(404, 'API token not found');
+		throw new NotFound('API token not found');
 	}
 
 	await db

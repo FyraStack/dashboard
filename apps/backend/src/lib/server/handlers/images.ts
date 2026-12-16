@@ -1,9 +1,9 @@
 import { asc, desc, eq } from 'drizzle-orm';
 import { type ChecksumAlgorithm, checksumAlgorithms, type defaultIsa } from 'stack-shared/compute';
+import { Conflict, Invalid, NotFound, Unavailable } from 'stack-shared/errors';
 import { requireAdminUser, requireUser } from '#lib/server/auth-context.js';
 import { proxmox } from '#lib/server/backends/index.js';
 import { baseImages } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 
 const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 const SVG_EVENT_HANDLER_PATTERN = /\son[a-z]+\s*=/;
@@ -14,7 +14,7 @@ const DEFAULT_IMPORT_STORAGE = 'local';
 
 function validateAccentColor(value: string) {
 	if (!HEX_COLOR_PATTERN.test(value)) {
-		error(400, 'Accent color must be a hex color like #51A2DA');
+		throw new Invalid('Accent color must be a hex color like #51A2DA');
 	}
 }
 
@@ -25,13 +25,13 @@ function validateLogoSvg(value: string | undefined, isOfficial: boolean) {
 	}
 	const lower = svg.toLowerCase();
 	if (!(lower.startsWith('<svg') && lower.endsWith('</svg>'))) {
-		error(400, 'Logo must be an SVG');
+		throw new Invalid('Logo must be an SVG');
 	}
 	if (lower.includes('<script') || lower.includes('<foreignobject')) {
-		error(400, 'SVG logo contains unsupported markup');
+		throw new Invalid('SVG logo contains unsupported markup');
 	}
 	if (SVG_EVENT_HANDLER_PATTERN.test(lower) || SVG_REMOTE_HREF_PATTERN.test(svg)) {
-		error(400, 'SVG logo contains unsafe attributes');
+		throw new Invalid('SVG logo contains unsafe attributes');
 	}
 	return svg;
 }
@@ -82,7 +82,7 @@ export async function createImage(params: CreateImageInput) {
 	const isOfficial = params.isOfficial ?? false;
 	const selectedImage = await getUploadedImage(params.filePath);
 	if (!selectedImage) {
-		error(400, 'Select an uploaded Proxmox import image');
+		throw new Invalid('Select an uploaded Proxmox import image');
 	}
 	const accentColor = params.accentColor ?? '#6b7280';
 	validateAccentColor(accentColor);
@@ -136,7 +136,7 @@ export async function updateImage(params: UpdateImageInput) {
 		where: eq(baseImages.id, params.imageId)
 	});
 	if (!existing) {
-		error(404, 'Image not found');
+		throw new NotFound('Image not found');
 	}
 
 	const { imageId, ...fields } = params;
@@ -146,7 +146,7 @@ export async function updateImage(params: UpdateImageInput) {
 	if (updates.filePath) {
 		const selectedImage = await getUploadedImage(String(updates.filePath));
 		if (!selectedImage) {
-			error(400, 'Select an uploaded Proxmox import image');
+			throw new Invalid('Select an uploaded Proxmox import image');
 		}
 		updates.imageType = selectedImage.format || 'qcow2';
 	}
@@ -182,7 +182,7 @@ export async function reorderImages(params: ReorderImagesInput) {
 		requestedIds.size !== existingIds.size ||
 		params.imageIds.some((id) => !existingIds.has(id))
 	) {
-		error(400, 'Image order is out of date, refresh and try again');
+		throw new Conflict('Image order is out of date, refresh and try again');
 	}
 
 	await Promise.all(
@@ -203,7 +203,7 @@ export async function deleteImage(params: DeleteImageInput) {
 		where: eq(baseImages.id, params.imageId)
 	});
 	if (!existing) {
-		error(404, 'Image not found');
+		throw new NotFound('Image not found');
 	}
 
 	await db.delete(baseImages).where(eq(baseImages.id, params.imageId));
@@ -234,13 +234,13 @@ export async function importProxmoxImageFromUrl(params: ImportProxmoxImageFromUr
 	await requireAdminUser();
 
 	if (!HTTP_URL_PATTERN.test(params.url)) {
-		error(400, 'Image URL must start with http:// or https://');
+		throw new Invalid('Image URL must start with http:// or https://');
 	}
 	if (!params.filename.trim()) {
-		error(400, 'Filename is required');
+		throw new Invalid('Filename is required');
 	}
 	if (params.checksumAlgorithm && !checksumAlgorithms.includes(params.checksumAlgorithm)) {
-		error(400, 'Unsupported checksum algorithm');
+		throw new Invalid('Unsupported checksum algorithm');
 	}
 
 	const backend = proxmox();
@@ -249,7 +249,7 @@ export async function importProxmoxImageFromUrl(params: ImportProxmoxImageFromUr
 		(target) => target.storage === storage
 	);
 	if (targets.length === 0) {
-		error(400, `No online Proxmox nodes expose import storage "${storage}"`);
+		throw new Unavailable(`No online Proxmox nodes expose import storage "${storage}"`);
 	}
 
 	const tasks = await Promise.all(

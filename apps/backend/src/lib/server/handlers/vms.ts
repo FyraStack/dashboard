@@ -1,6 +1,6 @@
 import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { MetricsTimeframe } from 'stack-shared/compute';
-import type { StackError } from 'stack-shared/errors';
+import { Conflict, Invalid, NotFound, type StackError, Unavailable } from 'stack-shared/errors';
 import { isValidPtrHostname } from 'stack-shared/ptr';
 import { err, ok, type Result } from 'stack-shared/result';
 import { findPlanDowngrades } from 'stack-shared/vm-plans';
@@ -18,7 +18,6 @@ import {
 } from '#lib/server/billing/state.js';
 import type { Database } from '#lib/server/db/index.js';
 import { ipamAllocations, vms, vmTypes } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 import { withIdempotency } from '#lib/server/idempotency.js';
 import { instrument, timingLog } from '#lib/server/observability.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
@@ -271,7 +270,7 @@ export async function getVm(params: GetVmInput) {
 	});
 
 	if (!row) {
-		error(404, `VM "${params.vmId}" not found`);
+		return null;
 	}
 	await requireVmAccess(db, user, row);
 
@@ -489,10 +488,10 @@ export async function renameVm(
 
 	const name = params.name.trim();
 	if (!name) {
-		error(400, 'Server name is required');
+		throw new Invalid('Server name is required');
 	}
 	if (params.updateHostname && !isValidPtrHostname(name)) {
-		error(400, 'Server name must be a valid hostname to update the guest hostname');
+		throw new Invalid('Server name must be a valid hostname to update the guest hostname');
 	}
 
 	if (params.updateHostname) {
@@ -576,7 +575,7 @@ export async function resizeVm(
 
 	const target = await db.query.vmTypes.findFirst({ where: eq(vmTypes.id, params.vmTypeId) });
 	if (!target) {
-		error(400, `VM type "${params.vmTypeId}" not found`);
+		throw new NotFound(`VM type "${params.vmTypeId}" not found`);
 	}
 	if (target.id === row.vmTypeId) {
 		return err({
@@ -585,12 +584,12 @@ export async function resizeVm(
 		});
 	}
 	if (isBillingConfigured() && !target.autumnFeatureId) {
-		error(400, `VM type "${target.name}" is missing an Autumn feature ID`);
+		throw new Unavailable(`VM type "${target.name}" is missing an Autumn feature ID`);
 	}
 
 	const downgrades = findPlanDowngrades(row.vmType, target);
 	if (downgrades.length > 0) {
-		error(400, `Cannot resize to a smaller plan (${downgrades.join(', ')})`);
+		throw new Conflict(`Cannot resize to a smaller plan (${downgrades.join(', ')})`);
 	}
 
 	try {
@@ -606,7 +605,7 @@ export async function resizeVm(
 		);
 	} catch (cause) {
 		if (cause instanceof VmResizeError) {
-			error(400, cause.message);
+			throw new Invalid(cause.message, { cause });
 		}
 		throw cause;
 	}

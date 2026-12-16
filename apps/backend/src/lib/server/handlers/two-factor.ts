@@ -5,6 +5,7 @@ import type {
 	VerificationAttemptsExceededError,
 	VerificationCodeCooldownError
 } from 'stack-shared/auth';
+import { Forbidden, Invalid, Unauthenticated } from 'stack-shared/errors';
 import { ok, type Result } from 'stack-shared/result';
 import TotpResetCodeEmail from '#lib/emails/totp-reset-code.svelte';
 import { initAuth, VERIFIED_2FA_DISABLE_HEADER } from '#lib/server/auth.js';
@@ -15,7 +16,6 @@ import { type Database, initDrizzle } from '#lib/server/db/index.js';
 import { sendRenderedEmail } from '#lib/server/email.js';
 import { sendSecurityAlertEmail } from '#lib/server/email-notifications.js';
 import { getRuntimeEnv } from '#lib/server/env.js';
-import { error } from '#lib/server/http.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import {
 	beginTotpReset,
@@ -53,7 +53,7 @@ export async function disableTwoFactorWithVerification(
 	const { request, url } = context();
 
 	if (!params.password) {
-		error(400, 'Enter your current password.');
+		throw new Invalid('Enter your current password.');
 	}
 
 	const auth = initAuth();
@@ -67,7 +67,7 @@ export async function disableTwoFactorWithVerification(
 	} else {
 		const code = params.code.trim();
 		if (!code) {
-			error(400, 'Enter a backup code.');
+			throw new Invalid('Enter a backup code.');
 		}
 
 		const verified = await withStepUpAttemptLimit(db, user.id, () =>
@@ -111,12 +111,12 @@ export async function disableTwoFactorWithVerification(
 async function resolveTotpResetUser(db: Database): Promise<TotpResetUser> {
 	const event = context();
 	if (event.locals.user) {
-		error(403, 'Two-factor authentication cannot be reset while signed in.');
+		throw new Forbidden('Two-factor authentication cannot be reset while signed in.');
 	}
 
 	const pending = await resolvePendingTwoFactorUser(event, db, getRuntimeEnv().BETTER_AUTH_SECRET);
 	if (!pending) {
-		error(401, 'Authentication required');
+		throw new Unauthenticated();
 	}
 	return pending;
 }
@@ -162,10 +162,10 @@ export async function confirmTotpResetChoice(
 
 	const choice = normalizeTotpResetChoice(params.choice);
 	if (!choice) {
-		error(400, 'Choose whether to reset or disable two-factor authentication.');
+		throw new Invalid('Choose whether to reset or disable two-factor authentication.');
 	}
 	if (!params.password) {
-		error(400, 'Enter your current password.');
+		throw new Invalid('Enter your current password.');
 	}
 
 	const grant = await checkTotpResetGrant(db, user.id);

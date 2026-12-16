@@ -1,4 +1,5 @@
 import { billingSetupTokenParam } from 'stack-shared/billing';
+import { Invalid } from 'stack-shared/errors';
 import { ok, type Result } from 'stack-shared/result';
 import { projectBillingPath } from 'stack-shared/routes';
 import { requireProjectAccess, requireUser } from '#lib/server/auth-context.js';
@@ -11,7 +12,6 @@ import {
 } from '#lib/server/billing/customers.js';
 import { createBillingSetupToken } from '#lib/server/billing/setup-token.js';
 import { context } from '#lib/server/context.js';
-import { error } from '#lib/server/http.js';
 import { withIdempotency } from '#lib/server/idempotency.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import { safeReturnPath } from '#lib/server/urls.js';
@@ -49,8 +49,7 @@ export async function openBillingPortal(input: OpenBillingPortalInput) {
 export async function purchaseCredits(input: PurchaseCreditsInput) {
 	const { db, user } = requireUser();
 	if (input.credits > MAX_CREDITS_PER_PURCHASE) {
-		error(
-			400,
+		throw new Invalid(
 			`Credit purchases are limited to ${MAX_CREDITS_PER_PURCHASE.toLocaleString('en')} credits at a time.`
 		);
 	}

@@ -1,5 +1,12 @@
 import { APIError } from 'better-auth/api';
-import { encodeHttpError } from 'stack-shared/http-error';
+import {
+	Forbidden,
+	Invalid,
+	NotFound,
+	RateLimited,
+	readStackError,
+	Unauthenticated
+} from 'stack-shared/errors';
 import { initAuth } from '#lib/server/auth.js';
 import {
 	type AppSession,
@@ -11,7 +18,6 @@ import {
 	type Scope
 } from '#lib/server/context.js';
 import { closeRequestDb } from '#lib/server/db/index.js';
-import { HttpError, isHttpError } from '#lib/server/http.js';
 import { captureServerException } from '#lib/server/posthog.js';
 import { captureSentryException } from '#lib/server/sentry.js';
 
@@ -51,13 +57,29 @@ async function attachSession(scope: Scope, current: Context) {
 	}
 }
 
-function asClientError(cause: unknown): HttpError | null {
-	if (isHttpError(cause)) {
+function fromAuthError({ statusCode, body, message }: APIError): Error {
+	const text = body?.message ?? message;
+	switch (statusCode) {
+		case 401:
+			return new Unauthenticated(text);
+		case 403:
+			return new Forbidden(text);
+		case 404:
+			return new NotFound(text);
+		case 429:
+			return new RateLimited(text);
+		default:
+			return new Invalid(text);
+	}
+}
+
+function asClientError(cause: unknown): Error | null {
+	if (cause instanceof Error && readStackError(cause)) {
 		return cause;
 	}
 
 	if (cause instanceof APIError && cause.statusCode >= 400 && cause.statusCode < 500) {
-		return new HttpError(cause.statusCode, cause.body?.message ?? cause.message);
+		return fromAuthError(cause);
 	}
 
 	return null;
@@ -72,11 +94,11 @@ function reportUnhandled(cause: unknown, current: Context) {
 function toTransportError(cause: unknown, current: Context): Error {
 	const clientError = asClientError(cause);
 	if (clientError) {
-		return encodeHttpError(clientError);
+		return clientError;
 	}
 
 	reportUnhandled(cause, current);
-	return encodeHttpError(new HttpError(500, 'Internal Error'));
+	return Object.assign(new Error('Internal Error'), { name: 'StackError', code: 'internal' });
 }
 
 export function releaseScope(scope: Scope) {

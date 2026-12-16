@@ -1,9 +1,8 @@
 import { eq } from 'drizzle-orm';
-import type { StackError } from 'stack-shared/errors';
+import { Invalid, NotFound, type StackError } from 'stack-shared/errors';
 import { err, ok, type Result } from 'stack-shared/result';
 import { requireProjectAccess, requireUser } from '#lib/server/auth-context.js';
 import { vms, volumes } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 
 export interface VolumeAttachedError extends StackError<'volume_attached'> {
@@ -65,7 +64,7 @@ export async function deleteVolume(
 	});
 
 	if (!vol) {
-		error(404, 'Volume not found');
+		throw new NotFound('Volume not found');
 	}
 	await requireProjectAccess(db, user.id, vol.ownerProjectId, 'admin');
 
@@ -99,7 +98,7 @@ export async function attachVolume(
 		where: eq(volumes.id, params.volumeId)
 	});
 	if (!vol) {
-		error(404, 'Volume not found');
+		throw new NotFound('Volume not found');
 	}
 
 	await requireProjectAccess(db, user.id, vol.ownerProjectId, 'read_write');
@@ -114,10 +113,10 @@ export async function attachVolume(
 
 	const vm = await db.query.vms.findFirst({ where: eq(vms.id, params.vmId) });
 	if (!vm) {
-		error(404, 'VM not found');
+		throw new NotFound('VM not found');
 	}
 	if (vm.ownerProjectId !== vol.ownerProjectId) {
-		error(400, 'Volume and VM must belong to the same project');
+		throw new Invalid('Volume and VM must belong to the same project');
 	}
 
 	await db
@@ -142,7 +141,7 @@ export async function detachVolume(params: DetachVolumeInput) {
 		where: eq(volumes.id, params.volumeId)
 	});
 	if (!vol) {
-		error(404, 'Volume not found');
+		throw new NotFound('Volume not found');
 	}
 
 	await requireProjectAccess(db, user.id, vol.ownerProjectId, 'read_write');

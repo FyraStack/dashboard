@@ -3,12 +3,12 @@ import type {
 	VerificationAttemptsExceededError,
 	VerificationCodeCooldownError
 } from 'stack-shared/auth';
+import { Invalid } from 'stack-shared/errors';
 import { sha256Hex } from 'stack-shared/hash';
 import { err, ok, type Result } from 'stack-shared/result';
 import { ulid } from 'ulid';
 import { verification } from '#lib/server/db/auth.schema.js';
 import type { Database } from '#lib/server/db/index.js';
-import { error } from '#lib/server/http.js';
 
 const CODE_LENGTH = 6;
 const MAX_ATTEMPTS = 5;
@@ -178,7 +178,7 @@ export async function consumeVerificationCode(
 ): Promise<VerificationRow> {
 	const code = parseVerificationCode(input);
 	if (!code) {
-		error(400, 'Enter the verification code from your email.');
+		throw new Invalid('Enter the verification code from your email.');
 	}
 
 	const submittedHash = await hashCode(identifier, code);
@@ -213,8 +213,7 @@ export async function consumeVerificationCode(
 	});
 
 	if (check.status !== 'consumed') {
-		error(
-			400,
+		throw new Invalid(
 			check.status === 'exhausted'
 				? 'Too many incorrect attempts. Request a new verification code.'
 				: 'Invalid or expired verification code.'
@@ -226,7 +225,7 @@ export async function consumeVerificationCode(
 export async function consumeProof(db: Database, identifier: string, missingMessage: string) {
 	const proof = await consumeVerification(db, identifier);
 	if (!proof) {
-		error(400, missingMessage);
+		throw new Invalid(missingMessage);
 	}
 	return proof;
 }

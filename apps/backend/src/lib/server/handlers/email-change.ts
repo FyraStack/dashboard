@@ -1,7 +1,7 @@
+import { Invalid } from 'stack-shared/errors';
 import { initAuth } from '#lib/server/auth.js';
 import { requireUser } from '#lib/server/auth-context.js';
 import { context } from '#lib/server/context.js';
-import { error } from '#lib/server/http.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import {
 	findVerification,
@@ -32,10 +32,10 @@ export async function requestEmailChange(params: RequestEmailChangeInput) {
 
 	const newEmail = params.newEmail.trim().toLowerCase();
 	if (!newEmail) {
-		error(400, 'Enter an email address.');
+		throw new Invalid('Enter an email address.');
 	}
 	if (newEmail === sessionUser.email.toLowerCase()) {
-		error(400, 'Email is the same.');
+		throw new Invalid('Email is the same.');
 	}
 
 	await initAuth().api.changeEmail({

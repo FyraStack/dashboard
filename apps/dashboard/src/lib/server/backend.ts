@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { type Cookies, error } from '@sveltejs/kit';
 import type { Api } from 'stack-backend';
-import { decodeHttpError } from 'stack-shared/http-error';
+import { httpStatusFor, readStackError } from 'stack-shared/errors';
 import { ok, type Result } from 'stack-shared/result';
 import { getRequestEvent } from '$app/server';
 
@@ -56,9 +56,9 @@ export async function backend<R>(call: (me: Me) => R): Promise<Awaited<R>> {
 	try {
 		return await call(await requestCaller());
 	} catch (cause) {
-		const httpError = decodeHttpError(cause);
-		if (httpError) {
-			error(httpError.status, httpError.message);
+		const known = readStackError(cause);
+		if (known) {
+			error(httpStatusFor(known.code), known.message);
 		}
 		throw cause;
 	}

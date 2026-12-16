@@ -31,6 +31,9 @@ export class BilledUsage {
 			const result = await query;
 			if (request === this.#request) {
 				this.usage = result;
+				if (!result) {
+					this.error = 'VM not found';
+				}
 			}
 		} catch (err) {
 			if (request === this.#request) {

@@ -1,8 +1,8 @@
 import { asc, eq } from 'drizzle-orm';
+import { Invalid, NotFound } from 'stack-shared/errors';
 import { requireUser } from '#lib/server/auth-context.js';
 import { isBunnyConfigured } from '#lib/server/bunny.js';
 import { ipamAllocations, ipamPtrRecords } from '#lib/server/db/schema.js';
-import { error } from '#lib/server/http.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import { setPtrRecord } from '#lib/server/ptr-records.js';
 import { requireAccessibleVm } from '#lib/server/vm-access.js';
@@ -55,12 +55,12 @@ export async function setVmPtrRecord(input: SetVmPtrRecordInput) {
 		with: { ipamPrefix: true }
 	});
 	if (!allocation || allocation.associatedVmId !== input.vmId) {
-		error(404, 'IP allocation not found');
+		throw new NotFound('IP allocation not found');
 	}
 
 	const address = input.address?.trim() || allocation.address;
 	if (!address) {
-		error(400, 'An IP address inside the subnet is required');
+		throw new Invalid('An IP address inside the subnet is required');
 	}
 
 	const { ipamPrefix, ...rest } = allocation;

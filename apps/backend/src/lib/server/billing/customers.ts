@@ -1,11 +1,10 @@
 import { eq, isNotNull, isNull, or } from 'drizzle-orm';
-import type { FieldError } from 'stack-shared/errors';
+import { type FieldError, Unavailable } from 'stack-shared/errors';
 import { err, ok, type Result } from 'stack-shared/result';
 import { organization } from '#lib/server/db/auth.schema.js';
 import { initDrizzle } from '#lib/server/db/index.js';
 import { projectBillingCustomers } from '#lib/server/db/schema.js';
 import { errorMessage } from '#lib/server/errors.js';
-import { error } from '#lib/server/http.js';
 import {
 	type AutumnClient,
 	autumnStatus,
@@ -28,7 +27,7 @@ async function getProjectCustomerProfile(projectId: string): Promise<CustomerPro
 	});
 
 	if (!project || project.deletedAt !== null) {
-		error(404, `Project "${projectId}" not found`);
+		throw new Error(`Billing customer profile requested for missing project "${projectId}"`);
 	}
 
 	const owner = project.members.find((item) => item.role === 'owner') ?? project.members[0];
@@ -267,7 +266,7 @@ export async function validateProjectDiscountCode(
 
 export async function setupProjectPayment(projectId: string, successUrl: string) {
 	if (!isBillingConfigured()) {
-		error(501, 'Billing is not configured in this environment.');
+		throw new Unavailable('Billing is not configured in this environment.');
 	}
 
 	await ensureProjectCustomer(projectId);
@@ -282,7 +281,7 @@ export async function setupProjectPayment(projectId: string, successUrl: string)
 
 export async function openProjectBillingPortal(projectId: string, returnUrl: string) {
 	if (!isBillingConfigured()) {
-		error(501, 'Billing is not configured in this environment.');
+		throw new Unavailable('Billing is not configured in this environment.');
 	}
 
 	await ensureProjectCustomer(projectId);

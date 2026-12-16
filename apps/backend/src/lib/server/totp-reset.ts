@@ -4,11 +4,11 @@ import {
 	type TotpResetEmailUnverifiedError,
 	totpResetChoices
 } from 'stack-shared/auth';
+import { Forbidden, Invalid } from 'stack-shared/errors';
 import { err, ok, type Result } from 'stack-shared/result';
 import type { Context } from '#lib/server/context.js';
 import { account, twoFactor, user, verification } from '#lib/server/db/auth.schema.js';
 import type { Database } from '#lib/server/db/index.js';
-import { error } from '#lib/server/http.js';
 import {
 	clearVerification,
 	consumeVerificationCode,
@@ -127,7 +127,7 @@ export async function removeTotpWithVerifiedPassword(
 		.limit(1);
 
 	if (!(credential?.password && (await verifyPassword(credential.password, password)))) {
-		error(400, 'Incorrect password.');
+		throw new Invalid('Incorrect password.');
 	}
 
 	await db.delete(twoFactor).where(eq(twoFactor.userId, userId));
@@ -136,7 +136,7 @@ export async function removeTotpWithVerifiedPassword(
 
 async function requireLegacyTotp(db: Database, userId: string) {
 	if (!(await requiresTotpReset(db, userId))) {
-		error(403, 'Two-factor authentication cannot be reset for this account.');
+		throw new Forbidden('Two-factor authentication cannot be reset for this account.');
 	}
 }
 

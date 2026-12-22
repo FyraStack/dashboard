@@ -8,7 +8,7 @@ import { runInBackground } from '#lib/server/background.js';
 import { attachDefaultProjectPlan, refreshProjectBilling } from '#lib/server/billing/customers.js';
 import { getProjectBillingReadiness } from '#lib/server/billing/overview.js';
 import { consumeBillingSetupToken } from '#lib/server/billing/setup-token.js';
-import { context } from '#lib/server/context.js';
+import { getRuntimeEnv } from '#lib/server/env.js';
 import { getIpamAvailability } from '#lib/server/ipam.js';
 import { safeReturnPath } from '#lib/server/urls.js';
 
@@ -37,7 +37,7 @@ export async function completeCreateServerBillingSetup(
 	const returnPath = safeReturnPath(input.returnPath, createServerPath(input.projectId));
 	const paymentUrl = await attachDefaultProjectPlan(
 		input.projectId,
-		`${context().url.origin}${returnPath}`,
+		`${getRuntimeEnv().ORIGIN}${returnPath}`,
 		grant.promoCode
 	);
 	if (paymentUrl) {

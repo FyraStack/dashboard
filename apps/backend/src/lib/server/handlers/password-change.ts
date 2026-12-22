@@ -8,7 +8,8 @@ import { ok, type Result } from 'stack-shared/result';
 import PasswordChangeCodeEmail from '#lib/emails/password-change-code.svelte';
 import { initAuth } from '#lib/server/auth.js';
 import { requireUser } from '#lib/server/auth-context.js';
-import { type AppUser, context } from '#lib/server/context.js';
+import { betterAuthSessionHeaders } from '#lib/server/authenticate.js';
+import type { AppUser } from '#lib/server/context.js';
 import { account } from '#lib/server/db/auth.schema.js';
 import type { Database } from '#lib/server/db/index.js';
 import { sendRenderedEmail } from '#lib/server/email.js';
@@ -50,16 +51,15 @@ interface Proof {
 }
 
 async function changePasswordOauth(newPassword: string): Promise<string[]> {
-	const { request } = context();
 	const auth = initAuth();
 
 	const passwordSet = await auth.api.setPassword({
-		headers: request.headers,
+		headers: betterAuthSessionHeaders(),
 		body: { newPassword },
 		returnHeaders: true
 	});
 	const sessionsRevoked = await auth.api.revokeOtherSessions({
-		headers: request.headers,
+		headers: betterAuthSessionHeaders(),
 		returnHeaders: true
 	});
 
@@ -67,11 +67,10 @@ async function changePasswordOauth(newPassword: string): Promise<string[]> {
 }
 
 async function changePassword(currentPassword: string, newPassword: string): Promise<string[]> {
-	const { request } = context();
 	const auth = initAuth();
 
 	const changed = await auth.api.changePassword({
-		headers: request.headers,
+		headers: betterAuthSessionHeaders(),
 		body: { currentPassword, newPassword, revokeOtherSessions: true },
 		returnHeaders: true
 	});

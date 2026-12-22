@@ -38,12 +38,14 @@ export function captureSentryException(error: unknown, event: Context) {
 
 	const scope = new Scope();
 	scope.setTag('service', 'backend');
-	scope.setTag('url', event.url.href);
-	if (event.locals.user) {
-		scope.setUser({ id: event.locals.user.id });
+	if (event.meta.url) {
+		scope.setTag('url', event.meta.url);
 	}
-	if (event.locals.activeProjectId) {
-		scope.setTag('project_id', event.locals.activeProjectId);
+	if (event.principal) {
+		scope.setUser({ id: event.principal.user.id });
+	}
+	if (event.principal?.session.activeOrganizationId) {
+		scope.setTag('project_id', event.principal.session.activeOrganizationId);
 	}
 
 	client.captureException(error, { mechanism: { type: 'stack.rpc', handled: false } }, scope);

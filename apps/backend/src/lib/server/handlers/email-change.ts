@@ -1,7 +1,7 @@
 import { Invalid } from 'stack-shared/errors';
 import { initAuth } from '#lib/server/auth.js';
 import { requireUser } from '#lib/server/auth-context.js';
-import { context } from '#lib/server/context.js';
+import { betterAuthSessionHeaders } from '#lib/server/authenticate.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import {
 	findVerification,
@@ -39,7 +39,7 @@ export async function requestEmailChange(params: RequestEmailChangeInput) {
 	}
 
 	await initAuth().api.changeEmail({
-		headers: context().request.headers,
+		headers: betterAuthSessionHeaders(),
 		body: { newEmail, callbackURL: params.callbackURL }
 	});
 

@@ -7,10 +7,7 @@ import {
 	readStackError,
 	Unauthenticated
 } from 'stack-shared/errors';
-import { initAuth } from '#lib/server/auth.js';
 import {
-	type AppSession,
-	type AppUser,
 	type Context,
 	contextFor,
 	discardContext,
@@ -20,42 +17,6 @@ import {
 import { closeRequestDb } from '#lib/server/db/index.js';
 import { captureServerException } from '#lib/server/posthog.js';
 import { captureSentryException } from '#lib/server/sentry.js';
-
-interface SessionLookup {
-	current: { session: AppSession; user: AppUser } | null;
-	setCookie: string[];
-}
-
-const sessionsByScope = new WeakMap<Scope, Promise<SessionLookup>>();
-
-async function lookupSession(headers: Headers): Promise<SessionLookup> {
-	const { headers: responseHeaders, response } = await initAuth().api.getSession({
-		headers,
-		returnHeaders: true
-	});
-	return { current: response, setCookie: responseHeaders.getSetCookie() };
-}
-
-async function attachSession(scope: Scope, current: Context) {
-	let pending = sessionsByScope.get(scope);
-	if (!pending) {
-		pending = lookupSession(current.request.headers);
-		sessionsByScope.set(scope, pending);
-		pending.catch(() => {
-			if (sessionsByScope.get(scope) === pending) {
-				sessionsByScope.delete(scope);
-			}
-		});
-	}
-
-	const resolved = await pending;
-	current.setCookie = resolved.setCookie;
-	if (resolved.current) {
-		current.locals.session = resolved.current.session;
-		current.locals.user = resolved.current.user;
-		current.locals.activeProjectId = resolved.current.session.activeOrganizationId ?? null;
-	}
-}
 
 function fromAuthError({ statusCode, body, message }: APIError): Error {
 	const text = body?.message ?? message;
@@ -103,7 +64,6 @@ function toTransportError(cause: unknown, current: Context): Error {
 
 export function releaseScope(scope: Scope) {
 	const current = discardContext(scope);
-	sessionsByScope.delete(scope);
 	if (current) {
 		closeRequestDb(current);
 	}
@@ -112,12 +72,7 @@ export function releaseScope(scope: Scope) {
 export async function inScope<T>(scope: Scope, fn: () => T | Promise<T>): Promise<T> {
 	const current = contextFor(scope);
 	try {
-		return await runInContext(current, async () => {
-			if (!scope.skipSession) {
-				await attachSession(scope, current);
-			}
-			return await fn();
-		});
+		return await runInContext(current, fn);
 	} catch (cause) {
 		throw toTransportError(cause, current);
 	} finally {
@@ -128,7 +83,7 @@ export async function inScope<T>(scope: Scope, fn: () => T | Promise<T>): Promis
 }
 
 export async function inSystemScope<T>(fn: () => T | Promise<T>): Promise<T> {
-	const scope: Scope = { headers: {}, skipSession: true };
+	const scope: Scope = { meta: {} };
 	const current = contextFor(scope);
 	try {
 		return await runInContext(current, fn);

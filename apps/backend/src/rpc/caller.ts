@@ -1,6 +1,7 @@
 import { RpcTarget } from 'cloudflare:workers';
 import { requireAdminUser } from '#lib/server/auth-context.js';
-import { context, type Scope } from '#lib/server/context.js';
+import { requireSession } from '#lib/server/authenticate.js';
+import type { Scope } from '#lib/server/context.js';
 import { listImages } from '#lib/server/handlers/images.js';
 import { loadAcceptInvitationPage } from '#lib/server/handlers/project-invitations.js';
 import { listVmTypes } from '#lib/server/handlers/vm-types.js';
@@ -10,7 +11,6 @@ import { Admin } from './admin.ts';
 import { Project } from './project.ts';
 import { Projects } from './projects.ts';
 import { Support } from './support.ts';
-import { TwoFactorReset } from './two-factor-reset.ts';
 import { Vm } from './vm.ts';
 import { Volume } from './volume.ts';
 
@@ -32,18 +32,13 @@ export class Caller extends RpcTarget {
 
 	session() {
 		return inScope(this.#scope, () => {
-			const { locals, setCookie } = context();
-			const { session, user } = locals;
-			return { current: session && user ? { session, user } : null, setCookie };
+			const { session, setCookie, user } = requireSession();
+			return { session, setCookie, user };
 		});
 	}
 
 	account() {
 		return new Account(this.#scope);
-	}
-
-	twoFactorReset() {
-		return new TwoFactorReset(this.#scope);
 	}
 
 	projects() {

@@ -41,7 +41,7 @@ function requestContext(event: Context | null): EventProperties {
 		return {};
 	}
 	return {
-		$current_url: event.url.href
+		$current_url: event.meta.url
 	};
 }
 
@@ -51,12 +51,13 @@ export function captureServerEvent(
 	options: CaptureOptions = {}
 ) {
 	const event = currentContext();
-	const distinctId = options.distinctId ?? event?.locals.user?.id;
+	const distinctId = options.distinctId ?? event?.principal?.user.id;
 	if (!distinctId) {
 		return;
 	}
 
-	const projectId = options.projectId ?? event?.locals.activeProjectId ?? undefined;
+	const projectId =
+		options.projectId ?? event?.principal?.session.activeOrganizationId ?? undefined;
 
 	dispatch(async (client) => {
 		client.capture({
@@ -75,11 +76,11 @@ export function captureServerEvent(
 }
 
 export function captureServerException(error: unknown, event: Context) {
-	const distinctId = event.locals.user?.id ?? 'anonymous-server';
+	const distinctId = event.principal?.user.id ?? 'anonymous-server';
 	dispatch((client) =>
 		client.captureExceptionImmediate(error, distinctId, {
 			...requestContext(event),
-			project_id: event.locals.activeProjectId ?? undefined
+			project_id: event.principal?.session.activeOrganizationId ?? undefined
 		})
 	);
 }

@@ -5,7 +5,6 @@ import {
 	ensureLocalProjectBillingCustomer,
 	ensureProjectCustomer
 } from '#lib/server/billing/customers.js';
-import { context } from '#lib/server/context.js';
 import {
 	adminProjectLink,
 	adminUserLink,
@@ -30,12 +29,11 @@ function toSlug(name: string) {
 
 export async function createOwnedProject(
 	name: string,
-	ownerUserId?: string
+	ownerUserId: string
 ): Promise<{ id: string }> {
 	const auth = initAuth();
 	const slug = toSlug(name);
 	const org = await auth.api.createOrganization({
-		headers: ownerUserId ? undefined : context().request.headers,
 		body: { name, slug, userId: ownerUserId }
 	});
 	if (!org) {
@@ -45,11 +43,10 @@ export async function createOwnedProject(
 	await ensureLocalProjectBillingCustomer(org.id);
 	runInBackground(ensureProjectCustomer(org.id), `sync autumn customer for project ${org.id}`);
 
-	const ownerId = ownerUserId ?? context().locals.user?.id;
 	announceDiscordEvent({
 		title: 'New project',
 		color: eventColors.created,
-		fields: { Project: adminProjectLink(org.id), Owner: ownerId && adminUserLink(ownerId) }
+		fields: { Project: adminProjectLink(org.id), Owner: adminUserLink(ownerUserId) }
 	});
 
 	return { id: org.id };

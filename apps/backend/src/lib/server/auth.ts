@@ -46,14 +46,8 @@ function sendAuthEmail(email: Promise<void>): Promise<void> {
 }
 
 function securityAlertDetails() {
-	const { headers } = requestContext().request;
-	const ipAddress =
-		headers.get('cf-connecting-ip') ?? headers.get('x-forwarded-for')?.split(',')[0];
-	const userAgent = headers.get('user-agent');
-	const details = [
-		ipAddress ? `IP: ${ipAddress.trim()}` : null,
-		userAgent ? `Device: ${userAgent}` : null
-	]
+	const { ip, userAgent } = requestContext().meta;
+	const details = [ip ? `IP: ${ip}` : null, userAgent ? `Device: ${userAgent}` : null]
 		.filter(Boolean)
 		.join(' | ');
 

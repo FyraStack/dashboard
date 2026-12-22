@@ -3,9 +3,9 @@ import { Conflict, Invalid } from 'stack-shared/errors';
 import { type PermissionLevel, type ProjectRole, projectRoles } from 'stack-shared/project-roles';
 import { initAuth } from '#lib/server/auth.js';
 import { projectExists, requireProjectAccess, requireUser } from '#lib/server/auth-context.js';
+import { betterAuthSessionHeaders } from '#lib/server/authenticate.js';
 import { runInBackground } from '#lib/server/background.js';
 import { updateProjectCustomer } from '#lib/server/billing/customers.js';
-import { context } from '#lib/server/context.js';
 import { member, organization } from '#lib/server/db/auth.schema.js';
 import { withIdempotency } from '#lib/server/idempotency.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
@@ -147,7 +147,7 @@ export function createProject(input: CreateProjectInput): Promise<{ id: string }
 			args: { name, userId: user.id }
 		},
 		async () => {
-			const { id } = await createOwnedProject(name);
+			const { id } = await createOwnedProject(name, user.id);
 			captureServerEvent('project_created', {}, { projectId: id });
 			return { id };
 		}
@@ -183,7 +183,7 @@ export async function addMember(input: AddMemberInput): Promise<void> {
 	await requireProjectAccess(db, user.id, input.projectId, 'admin');
 
 	await initAuth().api.createInvitation({
-		headers: context().request.headers,
+		headers: betterAuthSessionHeaders(),
 		body: {
 			email: input.email.trim(),
 			role: input.permissions,

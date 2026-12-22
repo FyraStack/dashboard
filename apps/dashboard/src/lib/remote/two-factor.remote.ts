@@ -1,7 +1,7 @@
 import { type } from 'arktype';
 import { twoFactorDisableMethods } from 'stack-shared/auth';
 import { totpResetChoice } from '#lib/remote/schemas.js';
-import { backend, withSetCookie } from '#lib/server/backend.js';
+import { twoFactorReset, withSetCookie } from '#lib/server/backend.js';
 import { command } from '$app/server';
 
 const disableTwoFactorParams = type({
@@ -14,16 +14,16 @@ export const disableTwoFactorWithVerification = command(disableTwoFactorParams, 
 	withSetCookie((me) => me.account().disableTwoFactor(input))
 );
 
-export const sendTotpResetCode = command(() => backend((me) => me.twoFactorReset().sendCode()));
+export const sendTotpResetCode = command(() => twoFactorReset((reset) => reset.sendCode()));
 
 const verifyTotpResetParams = type({ code: 'string' });
 
 export const verifyTotpResetCode = command(verifyTotpResetParams, ({ code }) =>
-	backend((me) => me.twoFactorReset().verifyCode({ code }))
+	twoFactorReset((reset) => reset.verifyCode({ code }))
 );
 
 const confirmTotpResetParams = type({ password: 'string', choice: totpResetChoice });
 
 export const confirmTotpResetChoice = command(confirmTotpResetParams, ({ choice, password }) =>
-	backend((me) => me.twoFactorReset().confirmChoice({ choice, password }))
+	twoFactorReset((reset) => reset.confirmChoice({ choice, password }))
 );

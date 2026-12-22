@@ -17,7 +17,7 @@ declare global {
 	namespace App {
 		interface Locals {
 			activeProjectId?: string | null;
-			backend?: Promise<Awaited<ReturnType<Service<Api>['as']>>>;
+			backend?: Promise<Awaited<ReturnType<Service<Api>['auth']>>>;
 			session?: AppSession;
 			user?: AppUser;
 		}

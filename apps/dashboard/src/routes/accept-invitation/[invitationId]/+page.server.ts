@@ -2,11 +2,11 @@ import { redirect } from '@sveltejs/kit';
 import { backend } from '#lib/server/backend.js';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ locals, params }) => {
+export const load: PageServerLoad = async ({ locals, params }) => {
 	if (!(locals.user && locals.session)) {
 		const redirectTo = `/accept-invitation/${params.invitationId}`;
 		throw redirect(303, `/login?redirectTo=${encodeURIComponent(redirectTo)}`);
 	}
 
-	return backend((me) => me.invitationPage(params.invitationId));
+	return { ...(await backend((me) => me.invitationPage(params.invitationId))) };
 };

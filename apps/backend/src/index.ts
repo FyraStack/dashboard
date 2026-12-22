@@ -5,8 +5,10 @@ import {
 	withSentry
 } from '@sentry/cloudflare';
 import { authBasePath } from 'stack-shared/auth';
+import { type RequestMeta, requestMeta } from 'stack-shared/request-meta';
 import { ipv6RoutesPath, isSerialConsolePath, isSupportAttachmentPath } from 'stack-shared/routes';
 import { initAuth } from '#lib/server/auth.js';
+import { authenticate, type Credential } from '#lib/server/authenticate.js';
 import { proxmox } from '#lib/server/backends/index.js';
 import { handleIpv6RoutesRequest } from '#lib/server/ipv6-routes.js';
 import { runBilling, runMaintenance } from '#lib/server/jobs.js';
@@ -18,6 +20,7 @@ import { handleSupportAttachmentRequest } from '#lib/server/support-attachments.
 import { VmDeletionWorkflow } from '#lib/server/vm-deletion.js';
 import { VmProvisioningWorkflow } from '#lib/server/vm-provisioning.js';
 import { Caller } from './rpc/caller.ts';
+import { TwoFactorReset } from './rpc/two-factor-reset.ts';
 
 export type { Account } from './rpc/account.ts';
 export type { AdminAnnouncements } from './rpc/admin/announcements.ts';
@@ -78,9 +81,7 @@ class Api extends WorkerEntrypoint<Env> {
 			return new Response('Not found', { status: 404 });
 		}
 
-		return inScope({ headers: request.headers, url: request.url, skipSession: true }, () =>
-			initAuth().handler(request)
-		);
+		return inScope({ meta: requestMeta(request) }, () => initAuth().handler(request));
 	}
 
 	async scheduled(_controller: ScheduledController) {
@@ -103,9 +104,16 @@ class Api extends WorkerEntrypoint<Env> {
 		return inSystemScope(pingProxmox);
 	}
 
-	as(headers: Record<string, string>, url: string) {
+	async auth(credential: Credential, meta: RequestMeta) {
 		rememberSentryClient();
-		return new Caller({ headers, url, retained: true });
+		const scope = { meta, retained: true };
+		await inScope(scope, () => authenticate(credential));
+		return new Caller(scope);
+	}
+
+	twoFactorReset(cookie: string, meta: RequestMeta) {
+		rememberSentryClient();
+		return new TwoFactorReset({ meta }, cookie);
 	}
 }
 

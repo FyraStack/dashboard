@@ -1,6 +1,7 @@
 import { and, eq, or, sql } from 'drizzle-orm';
-import { Forbidden, NotFound, Unauthenticated } from 'stack-shared/errors';
+import { Forbidden, NotFound } from 'stack-shared/errors';
 import { hasProjectRole, type PermissionLevel } from 'stack-shared/project-roles';
+import { requireSession } from '#lib/server/authenticate.js';
 import { type AppUser, context } from '#lib/server/context.js';
 import { member, organization, user } from '#lib/server/db/auth.schema.js';
 import { type Database, initDrizzle } from '#lib/server/db/index.js';
@@ -22,11 +23,7 @@ export function isAdminUser(candidate: {
 }
 
 export function requireUser(): { db: Database; user: AppUser } {
-	const { locals } = context();
-	if (!locals.user) {
-		throw new Unauthenticated();
-	}
-	return { db: initDrizzle(), user: locals.user };
+	return { db: initDrizzle(), user: requireSession().user };
 }
 
 export async function requireAdminUser(): Promise<{ db: Database; user: AppUser }> {

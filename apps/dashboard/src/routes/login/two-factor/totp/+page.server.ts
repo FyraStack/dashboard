@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { pendingPasskeyHintCookie } from 'stack-shared/auth';
-import { backend } from '#lib/server/backend.js';
+import { twoFactorReset } from '#lib/server/backend.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ cookies, url }) => {
@@ -10,7 +10,7 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 
 	const redirectTo = url.searchParams.get('redirectTo') ?? '/';
 
-	const { resetRequired, resetEmail } = await backend((me) => me.twoFactorReset().page());
+	const { resetRequired, resetEmail } = await twoFactorReset((reset) => reset.page());
 
 	return { redirectTo, resetRequired, resetEmail };
 };

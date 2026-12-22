@@ -42,9 +42,35 @@ export type { TwoFactorReset } from './rpc/two-factor-reset.ts';
 export type { Vm } from './rpc/vm.ts';
 export type { Volume } from './rpc/volume.ts';
 
-function isAuthPath(pathname: string) {
-	return pathname === authBasePath || pathname.startsWith(`${authBasePath}/`);
-}
+// better-auth exposes a bunch of endpoints that anyone can call, even without going through our validation or cleanup
+// this is obviously not good, so we'll whitelist endpoints that are known safe
+// the more correct path would be better-auth hooks
+const allowedAuthPaths = new Set(
+	[
+		'/sign-up/email',
+		'/sign-in/email',
+		'/sign-in/social',
+		'/callback/github',
+		'/sign-out',
+		'/get-session',
+		'/error',
+		'/verify-email',
+		'/request-password-reset',
+		'/reset-password',
+		'/update-user',
+		'/two-factor/enable',
+		'/two-factor/verify-totp',
+		'/passkey/generate-authenticate-options',
+		'/passkey/verify-authentication',
+		'/passkey/generate-register-options',
+		'/passkey/verify-registration',
+		'/passkey/list-user-passkeys',
+		'/passkey/delete-passkey',
+		'/organization/set-active',
+		'/organization/accept-invitation',
+		'/organization/reject-invitation'
+	].map((path) => authBasePath + path)
+);
 
 async function pingProxmox() {
 	try {
@@ -77,7 +103,7 @@ class Api extends WorkerEntrypoint<Env> {
 		if (pathname === ipv6RoutesPath) {
 			return handleIpv6RoutesRequest(request);
 		}
-		if (!isAuthPath(pathname)) {
+		if (!allowedAuthPaths.has(pathname)) {
 			return new Response('Not found', { status: 404 });
 		}
 

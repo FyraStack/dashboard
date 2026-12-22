@@ -67,7 +67,7 @@ function clearSessionCookies({ cookies }: RequestEvent) {
 }
 
 async function proxyAuthRequest(request: Request) {
-	const response = await env.BACKEND.fetch(request);
+	const response = await env.BACKEND.fetch(request, { redirect: 'manual' });
 	return new Response(response.body, response);
 }
 

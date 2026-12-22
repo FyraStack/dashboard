@@ -7,8 +7,10 @@ import {
 	type ThrownCode,
 	Unavailable
 } from 'stack-shared/errors';
+import { requestMeta } from 'stack-shared/request-meta';
 import { serialConsoleBasePath } from 'stack-shared/routes';
 import { requireUser } from '#lib/server/auth-context.js';
+import { authenticate } from '#lib/server/authenticate.js';
 import { proxmox } from '#lib/server/backends/index.js';
 import { getFeatureFlags } from '#lib/server/feature-flags.js';
 import { inScope } from '#lib/server/scope.js';
@@ -75,9 +77,10 @@ export async function connectSerialConsole(request: Request) {
 
 	let target: SerialConsoleTarget;
 	try {
-		target = await inScope({ headers: request.headers, url: request.url }, () =>
-			authorizeSerialConsole(vmId)
-		);
+		target = await inScope({ meta: requestMeta(request) }, async () => {
+			await authenticate({ session: request.headers.get('cookie') ?? '' });
+			return authorizeSerialConsole(vmId);
+		});
 	} catch (cause) {
 		return reject(
 			readStackError(cause) ?? {

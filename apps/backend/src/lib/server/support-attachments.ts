@@ -8,6 +8,7 @@ import {
 	RateLimited,
 	readStackError
 } from 'stack-shared/errors';
+import { requestMeta } from 'stack-shared/request-meta';
 import { supportAttachmentNameHeader, supportAttachmentsPath } from 'stack-shared/routes';
 import {
 	MAX_TICKET_ATTACHMENT_BYTES,
@@ -15,6 +16,7 @@ import {
 } from 'stack-shared/support';
 import { ulid } from 'ulid';
 import { requireUser } from '#lib/server/auth-context.js';
+import { authenticate } from '#lib/server/authenticate.js';
 import { type Database, initDrizzle } from '#lib/server/db/index.js';
 import {
 	supportTicketAttachments,
@@ -158,17 +160,21 @@ async function downloadAttachment(attachmentId: string) {
 
 function routeAttachmentRequest(request: Request) {
 	const { pathname } = new URL(request.url);
-	const scope = { headers: request.headers, url: request.url };
+	const asUser = (respond: () => Promise<Response>) =>
+		inScope({ meta: requestMeta(request) }, async () => {
+			await authenticate({ session: request.headers.get('cookie') ?? '' });
+			return respond();
+		});
 
 	if (request.method === 'POST' && pathname === supportAttachmentsPath) {
 		if (request.headers.get('origin') !== new URL(env.ORIGIN).origin) {
 			return new Response('Forbidden', { status: 403 });
 		}
-		return inScope(scope, () => uploadAttachment(request));
+		return asUser(() => uploadAttachment(request));
 	}
 	if (request.method === 'GET' && pathname.startsWith(`${supportAttachmentsPath}/`)) {
 		const attachmentId = pathname.slice(supportAttachmentsPath.length + 1);
-		return inScope(scope, () => downloadAttachment(attachmentId));
+		return asUser(() => downloadAttachment(attachmentId));
 	}
 	return new Response('Method not allowed', { status: 405 });
 }

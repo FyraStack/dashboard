@@ -10,8 +10,8 @@ import { ok, type Result } from 'stack-shared/result';
 import TotpResetCodeEmail from '#lib/emails/totp-reset-code.svelte';
 import { initAuth, VERIFIED_2FA_DISABLE_HEADER } from '#lib/server/auth.js';
 import { requireUser } from '#lib/server/auth-context.js';
+import { betterAuthSessionHeaders, findSession } from '#lib/server/authenticate.js';
 import { runInBackground } from '#lib/server/background.js';
-import { context } from '#lib/server/context.js';
 import { type Database, initDrizzle } from '#lib/server/db/index.js';
 import { sendRenderedEmail } from '#lib/server/email.js';
 import { sendSecurityAlertEmail } from '#lib/server/email-notifications.js';
@@ -50,7 +50,6 @@ export async function disableTwoFactorWithVerification(
 	params: DisableTwoFactorWithVerificationInput
 ): Promise<Result<{ setCookie: string[] }, VerificationAttemptsExceededError>> {
 	const { db, user } = requireUser();
-	const { request, url } = context();
 
 	if (!params.password) {
 		throw new Invalid('Enter your current password.');
@@ -72,7 +71,7 @@ export async function disableTwoFactorWithVerification(
 
 		const verified = await withStepUpAttemptLimit(db, user.id, () =>
 			auth.api.verifyBackupCode({
-				headers: request.headers,
+				headers: betterAuthSessionHeaders(),
 				body: { code, disableSession: true, trustDevice: false },
 				returnHeaders: true
 			})
@@ -83,7 +82,7 @@ export async function disableTwoFactorWithVerification(
 		setCookie.push(...verified.value.headers.getSetCookie());
 	}
 
-	const headers = new Headers(request.headers);
+	const headers = betterAuthSessionHeaders();
 	headers.set(VERIFIED_2FA_DISABLE_HEADER, getRuntimeEnv().BETTER_AUTH_SECRET);
 
 	const disabled = await auth.api.disableTwoFactor({
@@ -99,7 +98,7 @@ export async function disableTwoFactorWithVerification(
 			userName: user.name,
 			alertType: 'Two-factor authentication disabled',
 			message: 'Authenticator app two-factor authentication was disabled for your Stack account.',
-			actionUrl: url.origin
+			actionUrl: getRuntimeEnv().ORIGIN
 		}),
 		'two-factor disabled alert'
 	);
@@ -108,22 +107,24 @@ export async function disableTwoFactorWithVerification(
 	return ok({ setCookie });
 }
 
-async function resolveTotpResetUser(db: Database): Promise<TotpResetUser> {
-	const event = context();
-	if (event.locals.user) {
+async function resolveTotpResetUser(db: Database, cookie: string): Promise<TotpResetUser> {
+	const { current } = await findSession(cookie);
+	if (current) {
 		throw new Forbidden('Two-factor authentication cannot be reset while signed in.');
 	}
 
-	const pending = await resolvePendingTwoFactorUser(event, db, getRuntimeEnv().BETTER_AUTH_SECRET);
+	const pending = await resolvePendingTwoFactorUser(db, cookie, getRuntimeEnv().BETTER_AUTH_SECRET);
 	if (!pending) {
 		throw new Unauthenticated();
 	}
 	return pending;
 }
 
-export async function sendTotpResetCode(): Promise<Result<void, VerificationCodeCooldownError>> {
+export async function sendTotpResetCode(
+	cookie: string
+): Promise<Result<void, VerificationCodeCooldownError>> {
 	const db = initDrizzle();
-	const user = await resolveTotpResetUser(db);
+	const user = await resolveTotpResetUser(db, cookie);
 
 	const issued = await beginTotpReset(db, user.id);
 	if (!issued.ok) {
@@ -140,9 +141,9 @@ export async function sendTotpResetCode(): Promise<Result<void, VerificationCode
 	return ok();
 }
 
-export async function verifyTotpResetCode(params: VerifyTotpResetCodeInput) {
+export async function verifyTotpResetCode(cookie: string, params: VerifyTotpResetCodeInput) {
 	const db = initDrizzle();
-	const user = await resolveTotpResetUser(db);
+	const user = await resolveTotpResetUser(db, cookie);
 
 	await verifyTotpResetEmailCode(db, user.id, params.code);
 
@@ -150,6 +151,7 @@ export async function verifyTotpResetCode(params: VerifyTotpResetCodeInput) {
 }
 
 export async function confirmTotpResetChoice(
+	cookie: string,
 	params: ConfirmTotpResetChoiceInput
 ): Promise<
 	Result<
@@ -158,7 +160,7 @@ export async function confirmTotpResetChoice(
 	>
 > {
 	const db = initDrizzle();
-	const user = await resolveTotpResetUser(db);
+	const user = await resolveTotpResetUser(db, cookie);
 
 	const choice = normalizeTotpResetChoice(params.choice);
 	if (!choice) {
@@ -196,7 +198,7 @@ export async function confirmTotpResetChoice(
 				choice === 'reset'
 					? 'Authenticator app two-factor authentication was reset for your Stack account during sign-in. The old authenticator no longer works. Finish setting up the new one to turn two-factor authentication back on.'
 					: 'Authenticator app two-factor authentication was disabled for your Stack account during sign-in.',
-			actionUrl: context().url.origin
+			actionUrl: getRuntimeEnv().ORIGIN
 		}),
 		'two-factor reset alert'
 	);

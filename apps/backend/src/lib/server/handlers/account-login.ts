@@ -1,4 +1,3 @@
-import { context } from '#lib/server/context.js';
 import { initDrizzle } from '#lib/server/db/index.js';
 import { getRuntimeEnv } from '#lib/server/env.js';
 import { requiresTotpReset, resolvePendingTwoFactorUser } from '#lib/server/totp-reset.js';
@@ -14,11 +13,11 @@ function maskEmail(email: string): string {
 	return `${visible}${'•'.repeat(Math.max(local.length - visible.length, 3))}${domain}`;
 }
 
-export async function loadTotpLoginPage() {
+export async function loadTotpLoginPage(cookie: string) {
 	const db = initDrizzle();
 	const pendingUser = await resolvePendingTwoFactorUser(
-		context(),
 		db,
+		cookie,
 		getRuntimeEnv().BETTER_AUTH_SECRET
 	);
 	const resetRequired = pendingUser ? await requiresTotpReset(db, pendingUser.id) : false;

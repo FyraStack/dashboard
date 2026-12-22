@@ -9,7 +9,7 @@ import { runInBackground } from '#lib/server/background.js';
 import { attachDefaultProjectPlan, refreshProjectBilling } from '#lib/server/billing/customers.js';
 import { getProjectBillingOverview } from '#lib/server/billing/overview.js';
 import { consumeBillingSetupToken } from '#lib/server/billing/setup-token.js';
-import { context } from '#lib/server/context.js';
+import { getRuntimeEnv } from '#lib/server/env.js';
 
 export interface LoadProjectBillingPageInput {
 	billingSetupToken?: string;
@@ -29,7 +29,6 @@ export async function loadProjectBillingPage(
 	input: LoadProjectBillingPageInput
 ): Promise<ProjectBillingPage> {
 	const { db, user } = requireUser();
-	const { url } = context();
 	await requireProjectAccess(db, user.id, input.projectId, 'admin');
 	const role = await getProjectMemberRole(db, user.id, input.projectId);
 
@@ -51,7 +50,7 @@ export async function loadProjectBillingPage(
 
 		const paymentUrl = await attachDefaultProjectPlan(
 			input.projectId,
-			`${url.origin}${billingPath}`,
+			`${getRuntimeEnv().ORIGIN}${billingPath}`,
 			grant.promoCode
 		);
 		if (paymentUrl) {

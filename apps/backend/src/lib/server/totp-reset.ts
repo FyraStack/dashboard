@@ -1,3 +1,4 @@
+import { parseCookies } from 'better-auth/cookies';
 import { and, eq, gt, inArray } from 'drizzle-orm';
 import {
 	type TotpResetChoice,
@@ -6,7 +7,6 @@ import {
 } from 'stack-shared/auth';
 import { Forbidden, Invalid } from 'stack-shared/errors';
 import { err, ok, type Result } from 'stack-shared/result';
-import type { Context } from '#lib/server/context.js';
 import { account, twoFactor, user, verification } from '#lib/server/db/auth.schema.js';
 import type { Database } from '#lib/server/db/index.js';
 import {
@@ -66,13 +66,14 @@ async function verifySignedCookieValue(raw: string, secret: string) {
 }
 
 export async function resolvePendingTwoFactorUser(
-	event: Context,
 	db: Database,
+	cookie: string,
 	secret: string
 ): Promise<TotpResetUser | null> {
+	const cookies = parseCookies(cookie);
 	const verified = await Promise.all(
 		pendingTwoFactorCookieNames.map((name) => {
-			const raw = event.cookies.get(name);
+			const raw = cookies.get(name);
 			return raw ? verifySignedCookieValue(raw, secret) : null;
 		})
 	);

@@ -1,6 +1,6 @@
 import { Invalid } from 'stack-shared/errors';
 import { initAuth } from '#lib/server/auth.js';
-import { context } from '#lib/server/context.js';
+import { betterAuthSessionHeaders } from '#lib/server/authenticate.js';
 import type { Database } from '#lib/server/db/index.js';
 import { parseVerificationCode, withStepUpAttemptLimit } from '#lib/server/verification-codes.js';
 
@@ -14,7 +14,7 @@ export async function verifyTotpCode(db: Database, userId: string, input: string
 
 	return await withStepUpAttemptLimit(db, userId, () =>
 		initAuth().api.verifyTOTP({
-			headers: context().request.headers,
+			headers: betterAuthSessionHeaders(),
 			body: { code, trustDevice: false },
 			returnHeaders: true
 		})

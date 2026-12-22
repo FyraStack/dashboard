@@ -458,7 +458,7 @@ export function createFixtureCaller() {
 	const support: Pick<Support, 'list'> = { list: async () => [] };
 	const root: Pick<Caller, 'release' | 'session' | 'listImages' | 'listVmTypes'> = {
 		release: () => undefined,
-		session: async () => ({ current: { session, user }, setCookie: [] }),
+		session: async () => ({ session, user, setCookie: [] }),
 		listImages: async () => images,
 		listVmTypes: async () => vmTypes
 	};

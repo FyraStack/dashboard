@@ -9,7 +9,7 @@ import {
 	isSupportAttachmentPath,
 	resetPasswordPath
 } from 'stack-shared/routes';
-import { applySetCookies, backend } from '#lib/server/backend.js';
+import { applySetCookies, currentSession } from '#lib/server/backend.js';
 import { captureServerException } from '#lib/server/posthog.js';
 import { handlePostHogProxy } from '#lib/server/posthog-proxy.js';
 import { dev } from '$app/env';
@@ -58,6 +58,14 @@ function hasSessionCookie(request: Request) {
 	});
 }
 
+function clearSessionCookies({ cookies }: RequestEvent) {
+	for (const name of sessionCookieNames) {
+		if (cookies.get(name) !== undefined) {
+			cookies.delete(name, { path: '/' });
+		}
+	}
+}
+
 async function proxyAuthRequest(request: Request) {
 	const response = await env.BACKEND.fetch(request);
 	return new Response(response.body, response);
@@ -75,12 +83,14 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 		return resolve(event);
 	}
 
-	const { current, setCookie } = await backend((me) => me.session());
-	applySetCookies(setCookie);
+	const current = await currentSession();
 	if (current) {
+		applySetCookies(current.setCookie);
 		event.locals.session = current.session;
 		event.locals.user = current.user;
 		event.locals.activeProjectId = current.session.activeOrganizationId ?? null;
+	} else {
+		clearSessionCookies(event);
 	}
 
 	if (!(current || isPublic)) {

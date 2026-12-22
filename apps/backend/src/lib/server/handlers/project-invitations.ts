@@ -1,7 +1,7 @@
 import { APIError } from 'better-auth/api';
 import { initAuth } from '#lib/server/auth.js';
 import { requireUser } from '#lib/server/auth-context.js';
-import { context } from '#lib/server/context.js';
+import { betterAuthSessionHeaders } from '#lib/server/authenticate.js';
 
 export interface LoadAcceptInvitationPageInput {
 	invitationId: string;
@@ -26,13 +26,12 @@ export async function loadAcceptInvitationPage(
 	input: LoadAcceptInvitationPageInput
 ): Promise<AcceptInvitationPage> {
 	const { user } = requireUser();
-	const { request } = context();
 
 	const auth = initAuth();
 
 	try {
 		const invitation = await auth.api.getInvitation({
-			headers: request.headers,
+			headers: betterAuthSessionHeaders(),
 			query: { id: input.invitationId }
 		});
 		return {

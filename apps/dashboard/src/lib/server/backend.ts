@@ -2,10 +2,13 @@ import { env } from 'cloudflare:workers';
 import { type Cookies, error } from '@sveltejs/kit';
 import type { Api } from 'stack-backend';
 import { httpStatusFor, readStackError } from 'stack-shared/errors';
+import { requestMeta } from 'stack-shared/request-meta';
 import { ok, type Result } from 'stack-shared/result';
 import { getRequestEvent } from '$app/server';
 
-export type Me = Awaited<ReturnType<Service<Api>['as']>>;
+export type Me = Awaited<ReturnType<Service<Api>['auth']>>;
+
+type TwoFactorReset = Awaited<ReturnType<Service<Api>['twoFactorReset']>>;
 
 type CookieOptions = NonNullable<Parameters<Cookies['set']>[2]>;
 
@@ -15,35 +18,12 @@ interface SetCookie {
 	value: string;
 }
 
-const forwardedHeaderNames = [
-	'cookie',
-	'user-agent',
-	'cf-connecting-ip',
-	'x-forwarded-for',
-	'x-real-ip',
-	'accept-language',
-	'origin',
-	'sentry-trace',
-	'baggage'
-];
-
-function forwardedHeaders(request: Request): Record<string, string> {
-	const headers: Record<string, string> = {};
-	for (const name of forwardedHeaderNames) {
-		const value = request.headers.get(name);
-		if (value !== null) {
-			headers[name] = value;
-		}
-	}
-	return headers;
-}
-
 async function createCaller(request: Request): Promise<Me> {
 	if (process.env.ACCESSIBILITY_FIXTURES === '1') {
 		const { createFixtureCaller } = await import('#lib/server/accessibility-fixtures.js');
 		return createFixtureCaller() as unknown as Me;
 	}
-	return env.BACKEND.as(forwardedHeaders(request), request.url);
+	return env.BACKEND.auth({ session: request.headers.get('cookie') ?? '' }, requestMeta(request));
 }
 
 function requestCaller(): Promise<Me> {
@@ -52,15 +32,41 @@ function requestCaller(): Promise<Me> {
 	return locals.backend;
 }
 
+function throwHttpError(cause: unknown): never {
+	const known = readStackError(cause);
+	if (known) {
+		error(httpStatusFor(known.code), known.message);
+	}
+	throw cause;
+}
+
 export async function backend<R>(call: (me: Me) => R): Promise<Awaited<R>> {
 	try {
 		return await call(await requestCaller());
 	} catch (cause) {
-		const known = readStackError(cause);
-		if (known) {
-			error(httpStatusFor(known.code), known.message);
+		return throwHttpError(cause);
+	}
+}
+
+export async function twoFactorReset<R>(call: (reset: TwoFactorReset) => R): Promise<Awaited<R>> {
+	const { request } = getRequestEvent();
+	const cookie = request.headers.get('cookie') ?? '';
+	try {
+		return await call(await env.BACKEND.twoFactorReset(cookie, requestMeta(request)));
+	} catch (cause) {
+		return throwHttpError(cause);
+	}
+}
+
+export async function currentSession() {
+	try {
+		const me = await requestCaller();
+		return await me.session();
+	} catch (cause) {
+		if (readStackError(cause)?.code === 'unauthenticated') {
+			return null;
 		}
-		throw cause;
+		return throwHttpError(cause);
 	}
 }
 

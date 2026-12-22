@@ -5,7 +5,7 @@ import { isBunnyConfigured } from '#lib/server/bunny.js';
 import { ipamAllocations, ipamPtrRecords } from '#lib/server/db/schema.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
 import { setPtrRecord } from '#lib/server/ptr-records.js';
-import { requireAccessibleVm } from '#lib/server/vm-access.js';
+import { requireVm } from '#lib/server/vm-access.js';
 
 export interface GetVmNetworkingInput {
 	vmId: string;
@@ -18,8 +18,8 @@ export interface SetVmPtrRecordInput {
 }
 
 export async function getVmNetworking(input: GetVmNetworkingInput) {
-	const { db, user } = requireUser();
-	await requireAccessibleVm(db, user, input.vmId);
+	const { db } = requireUser();
+	await requireVm(input.vmId, 'read');
 
 	const allocations = await db.query.ipamAllocations.findMany({
 		where: eq(ipamAllocations.associatedVmId, input.vmId),
@@ -47,8 +47,8 @@ export async function getVmNetworking(input: GetVmNetworkingInput) {
 }
 
 export async function setVmPtrRecord(input: SetVmPtrRecordInput) {
-	const { db, user } = requireUser();
-	await requireAccessibleVm(db, user, input.vmId, 'read_write');
+	const { db } = requireUser();
+	await requireVm(input.vmId, 'read_write');
 
 	const allocation = await db.query.ipamAllocations.findFirst({
 		where: eq(ipamAllocations.id, input.allocationId),

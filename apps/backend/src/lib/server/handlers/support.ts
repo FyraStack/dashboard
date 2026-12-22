@@ -144,13 +144,13 @@ export async function requireCustomerTicket(db: Database, userId: string, ticket
 	return ticket;
 }
 
-async function findStaffTicket(db: Database, ticketId: string) {
+async function findTicketUnchecked(db: Database, ticketId: string) {
 	const [ticket] = await selectTickets(db).where(eq(supportTickets.id, ticketId)).limit(1);
 	return ticket ?? null;
 }
 
-async function requireStaffTicket(db: Database, ticketId: string) {
-	const ticket = await findStaffTicket(db, ticketId);
+async function requireTicketUnchecked(db: Database, ticketId: string) {
+	const ticket = await findTicketUnchecked(db, ticketId);
 	if (!ticket) {
 		throw new NotFound('Ticket not found');
 	}
@@ -260,13 +260,18 @@ export async function isStaff(db: Database, userId: string) {
 	return Boolean(staffMember);
 }
 
-async function requireProjectMembership(db: Database, userId: string, projectId: string) {
+async function requireProjectMembership(projectId: string) {
+	const { db, user: caller } = requireUser();
 	const [project] = await db
 		.select({ id: organization.id })
 		.from(organization)
 		.innerJoin(member, eq(member.organizationId, organization.id))
 		.where(
-			and(eq(organization.id, projectId), eq(member.userId, userId), isNull(organization.deletedAt))
+			and(
+				eq(organization.id, projectId),
+				eq(member.userId, caller.id),
+				isNull(organization.deletedAt)
+			)
 		)
 		.limit(1);
 	if (!project) {
@@ -380,7 +385,7 @@ async function openTicket(
 		await insertMessage(tx, { ...message, ticketId: id });
 		return id;
 	});
-	return requireStaffTicket(db, ticketId);
+	return requireTicketUnchecked(db, ticketId);
 }
 
 async function postReply(db: Database, message: NewMessage, status: TicketStatus | null) {
@@ -437,7 +442,7 @@ export async function createTicket(
 		throw new Invalid('A server can only be attached to a project ticket');
 	}
 	if (input.projectId) {
-		await requireProjectMembership(db, viewer.id, input.projectId);
+		await requireProjectMembership(input.projectId);
 	}
 	if (input.projectId && input.vmId) {
 		await requireProjectVm(db, input.projectId, input.vmId);
@@ -525,7 +530,7 @@ export function countTicketsAwaitingStaff(db: Database) {
 
 export async function getStaffTicket({ ticketId }: TicketLookupInput) {
 	const { db } = await requireAdminUser();
-	const ticket = await findStaffTicket(db, ticketId);
+	const ticket = await findTicketUnchecked(db, ticketId);
 	if (!ticket) {
 		return null;
 	}
@@ -535,7 +540,7 @@ export async function getStaffTicket({ ticketId }: TicketLookupInput) {
 export async function replyToTicketAsStaff(input: StaffReplyInput) {
 	const { db, user: staff } = await requireAdminUser();
 	const body = requireText(input.body, 'Message', MAX_TICKET_MESSAGE_LENGTH);
-	const ticket = await requireStaffTicket(db, input.ticketId);
+	const ticket = await requireTicketUnchecked(db, input.ticketId);
 
 	await postReply(
 		db,
@@ -559,7 +564,7 @@ export async function replyToTicketAsStaff(input: StaffReplyInput) {
 
 export async function updateTicket({ ticketId, ...changes }: UpdateTicketInput) {
 	const { db } = await requireAdminUser();
-	await requireStaffTicket(db, ticketId);
+	await requireTicketUnchecked(db, ticketId);
 	if (changes.assigneeId && !(await isStaff(db, changes.assigneeId))) {
 		throw new Invalid('Tickets can only be assigned to staff');
 	}
@@ -582,7 +587,7 @@ export async function updateTicket({ ticketId, ...changes }: UpdateTicketInput) 
 
 export async function moveTicket({ ticketId, projectId }: MoveTicketInput) {
 	const { db } = await requireAdminUser();
-	const ticket = await requireStaffTicket(db, ticketId);
+	const ticket = await requireTicketUnchecked(db, ticketId);
 	if (ticket.projectId === projectId) {
 		return;
 	}

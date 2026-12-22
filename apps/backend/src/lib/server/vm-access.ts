@@ -2,14 +2,13 @@ import { eq } from 'drizzle-orm';
 import { Conflict, NotFound, type StackError } from 'stack-shared/errors';
 import type { PermissionLevel } from 'stack-shared/project-roles';
 import { type Err, err, ok, type Result, unwrapOrThrow } from 'stack-shared/result';
-import { requireAdmin, requireProjectAccess } from '#lib/server/auth-context.js';
-import type { AppUser } from '#lib/server/context.js';
+import { requireAdminUser, requireProjectAccess, requireUser } from '#lib/server/auth-context.js';
 import type { Database } from '#lib/server/db/index.js';
 import { vms } from '#lib/server/db/schema.js';
 
 type VmRow = typeof vms.$inferSelect;
 
-export async function requireVm(db: Database, vmId: string) {
+async function findVmOrThrow(db: Database, vmId: string) {
 	const row = await db.query.vms.findFirst({ where: eq(vms.id, vmId), with: { vmType: true } });
 	if (!row) {
 		throw new NotFound(`VM "${vmId}" not found`);
@@ -18,27 +17,26 @@ export async function requireVm(db: Database, vmId: string) {
 }
 
 export async function requireVmAccess(
-	db: Database,
-	user: AppUser,
 	vm: Pick<VmRow, 'ownerProjectId'>,
-	level?: PermissionLevel | 'owner'
+	level: PermissionLevel | 'owner'
 ) {
 	if (vm.ownerProjectId === null) {
-		await requireAdmin(db, user.id);
+		await requireAdminUser();
 		return;
 	}
-	await requireProjectAccess(db, user.id, vm.ownerProjectId, level);
+	await requireProjectAccess(vm.ownerProjectId, level);
 }
 
-export async function requireAccessibleVm(
-	db: Database,
-	user: AppUser,
-	vmId: string,
-	level?: PermissionLevel | 'owner'
-) {
-	const row = await requireVm(db, vmId);
-	await requireVmAccess(db, user, row, level);
+export async function requireVm(vmId: string, level: PermissionLevel | 'owner') {
+	const { db } = requireUser();
+	const row = await findVmOrThrow(db, vmId);
+	await requireVmAccess(row, level);
 	return row;
+}
+
+export async function requireVmAsAdmin(vmId: string) {
+	const { db } = await requireAdminUser();
+	return findVmOrThrow(db, vmId);
 }
 
 type VmGuardFields = Pick<VmRow, 'name' | 'active' | 'status'>;

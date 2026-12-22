@@ -5,7 +5,7 @@ import {
 	MAX_ANNOUNCEMENT_IMAGE_BYTES
 } from 'stack-shared/announcements';
 import { Invalid, NotFound } from 'stack-shared/errors';
-import { requireAdmin, requireAdminUser, requireUser } from '#lib/server/auth-context.js';
+import { requireAdminUser, requireUser } from '#lib/server/auth-context.js';
 import { announcementReads, announcements, userPreferences } from '#lib/server/db/schema.js';
 
 const MAX_UNREAD_SHOWN = 10;
@@ -260,7 +260,7 @@ export async function deleteAnnouncement({ announcementId }: DeleteAnnouncementI
 }
 
 export async function getAnnouncementImage({ announcementId }: AnnouncementImageLookupInput) {
-	const { db, user } = requireUser();
+	const { db } = requireUser();
 
 	const [row] = await db
 		.select({
@@ -275,7 +275,7 @@ export async function getAnnouncementImage({ announcementId }: AnnouncementImage
 		return null;
 	}
 	if (row.publishedAt === null) {
-		await requireAdmin(db, user.id);
+		await requireAdminUser();
 	}
 
 	return { data: row.data, type: row.type };

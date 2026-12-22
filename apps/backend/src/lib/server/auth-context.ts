@@ -26,12 +26,6 @@ export function requireUser(): { db: Database; user: AppUser } {
 	return { db: initDrizzle(), user: requireSession().user };
 }
 
-export async function requireAdminUser(): Promise<{ db: Database; user: AppUser }> {
-	const current = requireUser();
-	await requireAdmin(current.db, current.user.id);
-	return current;
-}
-
 function cachedLookup<T>(key: string, compute: () => Promise<T>): Promise<T> {
 	const { locals } = context();
 	locals.accessCache ??= new Map();
@@ -46,36 +40,10 @@ function cachedLookup<T>(key: string, compute: () => Promise<T>): Promise<T> {
 	return lookup;
 }
 
-type ProjectAccess = {
-	projectId: string;
-	role: string | null;
-	disabled: boolean;
-	deletedAt: number | null;
-} | null;
-
-function loadProjectAccess(
-	db: Database,
-	userId: string,
-	projectId: string
-): Promise<ProjectAccess> {
-	return cachedLookup(`project-access:${userId}:${projectId}`, async () => {
-		const [projectAccess] = await db
-			.select({
-				projectId: organization.id,
-				role: member.role,
-				disabled: organization.disabled,
-				deletedAt: organization.deletedAt
-			})
-			.from(organization)
-			.leftJoin(member, and(eq(member.organizationId, organization.id), eq(member.userId, userId)))
-			.where(eq(organization.id, projectId))
-			.limit(1);
-
-		return (projectAccess ?? null) as ProjectAccess;
-	});
-}
-
-export async function requireAdmin(db: Database, userId: string): Promise<void> {
+export async function requireAdminUser(): Promise<{ db: Database; user: AppUser }> {
+	const caller = requireUser();
+	const { db } = caller;
+	const userId = caller.user.id;
 	const isAdmin = await cachedLookup(`is-admin:${userId}`, async () => {
 		const currentUser = await db.query.user.findFirst({
 			where: eq(user.id, userId)
@@ -96,15 +64,43 @@ export async function requireAdmin(db: Database, userId: string): Promise<void> 
 	if (!isAdmin) {
 		throw new Forbidden('Admin permission required');
 	}
+	return caller;
+}
+
+type ProjectAccess = {
+	projectId: string;
+	role: string | null;
+	disabled: boolean;
+	deletedAt: number | null;
+} | null;
+
+function loadProjectAccess(projectId: string): Promise<ProjectAccess> {
+	const { db, user: caller } = requireUser();
+	return cachedLookup(`project-access:${caller.id}:${projectId}`, async () => {
+		const [projectAccess] = await db
+			.select({
+				projectId: organization.id,
+				role: member.role,
+				disabled: organization.disabled,
+				deletedAt: organization.deletedAt
+			})
+			.from(organization)
+			.leftJoin(
+				member,
+				and(eq(member.organizationId, organization.id), eq(member.userId, caller.id))
+			)
+			.where(eq(organization.id, projectId))
+			.limit(1);
+
+		return (projectAccess ?? null) as ProjectAccess;
+	});
 }
 
 export async function requireProjectAccess(
-	db: Database,
-	userId: string,
 	projectId: string,
-	minLevel: PermissionLevel | 'owner' = 'read'
+	minLevel: PermissionLevel | 'owner'
 ): Promise<void> {
-	const projectAccess = await loadProjectAccess(db, userId, projectId);
+	const projectAccess = await loadProjectAccess(projectId);
 
 	if (!projectAccess || projectAccess.deletedAt !== null) {
 		throw new NotFound(`Project "${projectId}" not found`);
@@ -119,16 +115,12 @@ export async function requireProjectAccess(
 	}
 }
 
-export async function projectExists(db: Database, userId: string, projectId: string) {
-	const projectAccess = await loadProjectAccess(db, userId, projectId);
+export async function projectExists(projectId: string) {
+	const projectAccess = await loadProjectAccess(projectId);
 	return projectAccess !== null && projectAccess.deletedAt === null;
 }
 
-export async function getProjectMemberRole(
-	db: Database,
-	userId: string,
-	projectId: string
-): Promise<string | null> {
-	const projectAccess = await loadProjectAccess(db, userId, projectId);
+export async function getProjectMemberRole(projectId: string): Promise<string | null> {
+	const projectAccess = await loadProjectAccess(projectId);
 	return projectAccess?.role ?? null;
 }

@@ -22,7 +22,7 @@ export async function completeCreateServerBillingSetup(
 	input: CompleteCreateServerBillingSetupInput
 ) {
 	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, input.projectId, 'owner');
+	await requireProjectAccess(input.projectId, 'owner');
 
 	const grant = await consumeBillingSetupToken(
 		db,
@@ -53,14 +53,14 @@ export interface LoadCreateServerPageInput {
 }
 
 export async function loadCreateServerPage(input: LoadCreateServerPageInput) {
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, input.projectId);
+	const { db } = requireUser();
+	await requireProjectAccess(input.projectId, 'read');
 
 	runInBackground(refreshProjectBilling(input.projectId), 'refreshProjectBilling');
 	const [billing, ipamAvailability, role] = await Promise.all([
 		getProjectBillingReadiness(input.projectId),
 		getIpamAvailability(db),
-		getProjectMemberRole(db, user.id, input.projectId)
+		getProjectMemberRole(input.projectId)
 	]);
 
 	return {

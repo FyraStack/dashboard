@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { Invalid, NotFound, type StackError } from 'stack-shared/errors';
+import type { PermissionLevel } from 'stack-shared/project-roles';
 import { err, ok, type Result } from 'stack-shared/result';
 import { requireProjectAccess, requireUser } from '#lib/server/auth-context.js';
 import { vms, volumes } from '#lib/server/db/schema.js';
@@ -9,13 +10,23 @@ export interface VolumeAttachedError extends StackError<'volume_attached'> {
 	vmId: string;
 }
 
+async function requireVolume(volumeId: string, level: PermissionLevel | 'owner') {
+	const { db } = requireUser();
+	const vol = await db.query.volumes.findFirst({ where: eq(volumes.id, volumeId) });
+	if (!vol) {
+		throw new NotFound('Volume not found');
+	}
+	await requireProjectAccess(vol.ownerProjectId, level);
+	return vol;
+}
+
 export interface ListVolumesInput {
 	projectId: string;
 }
 
 export async function listVolumes(params: ListVolumesInput) {
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, params.projectId);
+	const { db } = requireUser();
+	await requireProjectAccess(params.projectId, 'read');
 
 	return db.query.volumes.findMany({
 		where: eq(volumes.ownerProjectId, params.projectId),
@@ -30,8 +41,8 @@ export interface CreateVolumeInput {
 }
 
 export async function createVolume(params: CreateVolumeInput) {
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, params.projectId, 'read_write');
+	const { db } = requireUser();
+	await requireProjectAccess(params.projectId, 'read_write');
 
 	const [inserted] = await db
 		.insert(volumes)
@@ -58,15 +69,8 @@ export interface DeleteVolumeInput {
 export async function deleteVolume(
 	params: DeleteVolumeInput
 ): Promise<Result<void, VolumeAttachedError>> {
-	const { db, user } = requireUser();
-	const vol = await db.query.volumes.findFirst({
-		where: eq(volumes.id, params.volumeId)
-	});
-
-	if (!vol) {
-		throw new NotFound('Volume not found');
-	}
-	await requireProjectAccess(db, user.id, vol.ownerProjectId, 'admin');
+	const { db } = requireUser();
+	const vol = await requireVolume(params.volumeId, 'admin');
 
 	if (vol.associatedVmId) {
 		return err({
@@ -93,15 +97,8 @@ export interface AttachVolumeInput {
 export async function attachVolume(
 	params: AttachVolumeInput
 ): Promise<Result<void, VolumeAttachedError>> {
-	const { db, user } = requireUser();
-	const vol = await db.query.volumes.findFirst({
-		where: eq(volumes.id, params.volumeId)
-	});
-	if (!vol) {
-		throw new NotFound('Volume not found');
-	}
-
-	await requireProjectAccess(db, user.id, vol.ownerProjectId, 'read_write');
+	const { db } = requireUser();
+	const vol = await requireVolume(params.volumeId, 'read_write');
 
 	if (vol.associatedVmId) {
 		return err({
@@ -136,15 +133,8 @@ export interface DetachVolumeInput {
 }
 
 export async function detachVolume(params: DetachVolumeInput) {
-	const { db, user } = requireUser();
-	const vol = await db.query.volumes.findFirst({
-		where: eq(volumes.id, params.volumeId)
-	});
-	if (!vol) {
-		throw new NotFound('Volume not found');
-	}
-
-	await requireProjectAccess(db, user.id, vol.ownerProjectId, 'read_write');
+	const { db } = requireUser();
+	const vol = await requireVolume(params.volumeId, 'read_write');
 
 	await db.update(volumes).set({ associatedVmId: null }).where(eq(volumes.id, params.volumeId));
 	captureServerEvent(

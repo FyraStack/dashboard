@@ -33,8 +33,7 @@ export interface SetupProjectBillingPaymentInput {
 const MAX_CREDITS_PER_PURCHASE = 1_000_000;
 
 export async function openBillingPortal(input: OpenBillingPortalInput) {
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, input.projectId, 'owner');
+	await requireProjectAccess(input.projectId, 'owner');
 
 	const url = await openProjectBillingPortal(
 		input.projectId,
@@ -53,7 +52,7 @@ export async function purchaseCredits(input: PurchaseCreditsInput) {
 		);
 	}
 
-	await requireProjectAccess(db, user.id, input.projectId, 'owner');
+	await requireProjectAccess(input.projectId, 'owner');
 
 	const { idempotencyKey, ...operationArgs } = input;
 	const url = await withIdempotency(
@@ -85,7 +84,7 @@ export async function setupProjectBillingPayment(
 	input: SetupProjectBillingPaymentInput
 ): Promise<Result<{ url: string }, InvalidDiscountCodeError>> {
 	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, input.projectId, 'owner');
+	await requireProjectAccess(input.projectId, 'owner');
 
 	const discountCode = input.discountCode?.trim();
 	if (discountCode) {

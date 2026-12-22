@@ -99,11 +99,11 @@ export async function listProjects(): Promise<ProjectListResult> {
 }
 
 export async function getProject(input: GetProjectInput): Promise<ProjectDetails | null> {
-	const { db, user } = requireUser();
-	if (!(await projectExists(db, user.id, input.projectId))) {
+	const { db } = requireUser();
+	if (!(await projectExists(input.projectId))) {
 		return null;
 	}
-	await requireProjectAccess(db, user.id, input.projectId);
+	await requireProjectAccess(input.projectId, 'read');
 
 	const org = await db.query.organization.findFirst({
 		where: eq(organization.id, input.projectId),
@@ -155,16 +155,16 @@ export function createProject(input: CreateProjectInput): Promise<{ id: string }
 }
 
 export async function deleteProject(input: DeleteProjectInput): Promise<void> {
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, input.projectId, 'owner');
+	const { db } = requireUser();
+	await requireProjectAccess(input.projectId, 'owner');
 
 	await softDeleteOrganizationResources(db, input.projectId);
 	captureServerEvent('project_deleted', {}, { projectId: input.projectId });
 }
 
 export async function updateProject(input: UpdateProjectInput): Promise<void> {
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, input.projectId, 'admin');
+	const { db } = requireUser();
+	await requireProjectAccess(input.projectId, 'admin');
 
 	await db
 		.update(organization)
@@ -179,8 +179,7 @@ export async function updateProject(input: UpdateProjectInput): Promise<void> {
 }
 
 export async function addMember(input: AddMemberInput): Promise<void> {
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, input.projectId, 'admin');
+	await requireProjectAccess(input.projectId, 'admin');
 
 	await initAuth().api.createInvitation({
 		headers: betterAuthSessionHeaders(),
@@ -199,8 +198,8 @@ export async function addMember(input: AddMemberInput): Promise<void> {
 }
 
 export async function updateMemberRole(input: UpdateMemberRoleInput): Promise<void> {
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, input.projectId, 'admin');
+	const { db } = requireUser();
+	await requireProjectAccess(input.projectId, 'admin');
 
 	if (!assignableMemberRoles.includes(input.permissions)) {
 		throw new Invalid('Invalid project role');
@@ -228,8 +227,8 @@ export async function updateMemberRole(input: UpdateMemberRoleInput): Promise<vo
 }
 
 export async function removeMember(input: RemoveMemberInput): Promise<void> {
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, input.projectId, 'admin');
+	const { db } = requireUser();
+	await requireProjectAccess(input.projectId, 'admin');
 
 	const target = await db.query.member.findFirst({
 		where: and(eq(member.organizationId, input.projectId), eq(member.userId, input.userId))

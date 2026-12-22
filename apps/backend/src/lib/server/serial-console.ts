@@ -18,18 +18,18 @@ import {
 	type SerialConsoleTarget,
 	serialConsoleSessionRequest
 } from '#lib/server/serial-console-session.js';
-import { assertPowerable, requireAccessibleVm } from '#lib/server/vm-access.js';
+import { assertPowerable, requireVm } from '#lib/server/vm-access.js';
 
 const REJECTION_CLOSE_CODE_BASE = 4000;
 
 async function authorizeSerialConsole(vmId: string): Promise<SerialConsoleTarget> {
-	const { db, user } = requireUser();
+	requireUser();
 	const flags = await getFeatureFlags();
 	if (!flags.vpsConsole) {
 		throw new Forbidden('The serial console is not available');
 	}
 
-	const row = await requireAccessibleVm(db, user, vmId, 'read_write');
+	const row = await requireVm(vmId, 'read_write');
 	assertPowerable(row);
 
 	const live = await proxmox().getVm(row.id, row.proxmoxId ?? undefined, {

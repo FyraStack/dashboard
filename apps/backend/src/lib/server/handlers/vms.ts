@@ -24,7 +24,7 @@ import { captureServerEvent } from '#lib/server/posthog.js';
 import {
 	checkMutable,
 	checkPowerable,
-	requireAccessibleVm,
+	requireVm,
 	requireVmAccess,
 	type VmNotReadyError
 } from '#lib/server/vm-access.js';
@@ -242,8 +242,8 @@ export interface ListVmsInput {
 }
 
 export async function listVms(params: ListVmsInput) {
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, params.projectId);
+	const { db } = requireUser();
+	await requireProjectAccess(params.projectId, 'read');
 
 	const rows = await selectVmRows(db, eq(vms.ownerProjectId, params.projectId));
 	const assignedIps = await getAssignedIps(
@@ -261,7 +261,7 @@ export interface GetVmInput {
 export async function getVm(params: GetVmInput) {
 	const started = performance.now();
 	timingLog('remote.vms.getVm.enter', { 'vm.id': params.vmId });
-	const { db, user } = requireUser();
+	const { db } = requireUser();
 
 	const [row] = await selectVmRows(db, eq(vms.id, params.vmId)).limit(1);
 	timingLog('remote.vms.getVm.db.end', {
@@ -272,7 +272,7 @@ export async function getVm(params: GetVmInput) {
 	if (!row) {
 		return null;
 	}
-	await requireVmAccess(db, user, row);
+	await requireVmAccess(row, 'read');
 
 	const assignedIps = await getAssignedIps(db, [row.id]);
 
@@ -319,9 +319,8 @@ export async function getVmMetricsHistory(params: GetVmMetricsHistoryInput) {
 		'vm.id': params.vmId,
 		'vm.metrics.timeframe': timeframe
 	});
-	const { db, user } = requireUser();
 
-	const row = await requireAccessibleVm(db, user, params.vmId);
+	const row = await requireVm(params.vmId, 'read');
 	timingLog('remote.vms.getVmMetricsHistory.db.end', {
 		'vm.id': params.vmId,
 		duration_ms: Math.round((performance.now() - started) * 100) / 100
@@ -363,8 +362,8 @@ export interface ListVmStatusesInput {
 export async function listVmStatuses(params: ListVmStatusesInput) {
 	const started = performance.now();
 	timingLog('remote.vms.listVmStatuses.enter', { 'project.id': params.projectId });
-	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, params.projectId);
+	const { db } = requireUser();
+	await requireProjectAccess(params.projectId, 'read');
 
 	const rows = await selectVmRows(
 		db,
@@ -429,7 +428,7 @@ export async function createVm(
 	params: CreateVmInput
 ): Promise<Result<CreatedVm, BillingInactiveError>> {
 	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, params.projectId, 'read_write');
+	await requireProjectAccess(params.projectId, 'read_write');
 	const billing = await checkProjectBillingActive(params.projectId);
 	if (!billing.ok) {
 		return billing;
@@ -479,8 +478,8 @@ export interface RenameVmInput {
 export async function renameVm(
 	params: RenameVmInput
 ): Promise<Result<{ id: string; name: string }, VmNotReadyError>> {
-	const { db, user } = requireUser();
-	const row = await requireAccessibleVm(db, user, params.vmId, 'read_write');
+	const { db } = requireUser();
+	const row = await requireVm(params.vmId, 'read_write');
 	const ready = checkMutable(row);
 	if (!ready.ok) {
 		return ready;
@@ -512,8 +511,8 @@ export interface DeleteVmInput {
 }
 
 export async function deleteVm(params: DeleteVmInput) {
-	const { db, user } = requireUser();
-	const row = await requireAccessibleVm(db, user, params.vmId, 'admin');
+	const { db } = requireUser();
+	const row = await requireVm(params.vmId, 'admin');
 	if (!row.active) {
 		return;
 	}
@@ -532,8 +531,7 @@ export interface PowerVmInput {
 }
 
 export async function powerVm(params: PowerVmInput): Promise<Result<void, VmNotReadyError>> {
-	const { db, user } = requireUser();
-	const row = await requireAccessibleVm(db, user, params.vmId, 'read_write');
+	const row = await requireVm(params.vmId, 'read_write');
 	const ready = checkPowerable(row);
 	if (!ready.ok) {
 		return ready;
@@ -563,8 +561,8 @@ export type ResizeVmError = VmNotReadyError | AlreadyOnPlanError;
 export async function resizeVm(
 	params: ResizeVmInput
 ): Promise<Result<{ id: string; vmTypeId: string }, ResizeVmError>> {
-	const { db, user } = requireUser();
-	const row = await requireAccessibleVm(db, user, params.vmId, 'read_write');
+	const { db } = requireUser();
+	const row = await requireVm(params.vmId, 'read_write');
 	const ready = checkMutable(row);
 	if (!ready.ok) {
 		return ready;

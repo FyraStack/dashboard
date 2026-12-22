@@ -6,7 +6,7 @@ import { findLiveVm } from '#lib/server/backends/proxmox/index.js';
 import { member, organization, user } from '#lib/server/db/auth.schema.js';
 import { vms, vmTypes } from '#lib/server/db/schema.js';
 import { captureServerEvent } from '#lib/server/posthog.js';
-import { assertPowerable, requireVm } from '#lib/server/vm-access.js';
+import { assertPowerable, requireVmAsAdmin } from '#lib/server/vm-access.js';
 import { queueVmDeletion } from '#lib/server/vm-deletion.js';
 
 export interface AdminVm {
@@ -155,8 +155,7 @@ export async function listAllAdminVms(): Promise<AdminVm[]> {
 }
 
 export async function adminPowerVm(params: AdminPowerVmInput) {
-	const { db } = await requireAdminUser();
-	const row = await requireVm(db, params.vmId);
+	const row = await requireVmAsAdmin(params.vmId);
 	assertPowerable(row);
 
 	await proxmox()[params.action](row.id, row.proxmoxId ?? undefined);
@@ -169,7 +168,7 @@ export async function adminPowerVm(params: AdminPowerVmInput) {
 
 export async function adminDeleteVm(params: AdminVmInput) {
 	const { db } = await requireAdminUser();
-	const row = await requireVm(db, params.vmId);
+	const row = await requireVmAsAdmin(params.vmId);
 	if (!row.active) {
 		return;
 	}

@@ -29,8 +29,8 @@ export async function loadProjectBillingPage(
 	input: LoadProjectBillingPageInput
 ): Promise<ProjectBillingPage> {
 	const { db, user } = requireUser();
-	await requireProjectAccess(db, user.id, input.projectId, 'admin');
-	const role = await getProjectMemberRole(db, user.id, input.projectId);
+	await requireProjectAccess(input.projectId, 'admin');
+	const role = await getProjectMemberRole(input.projectId);
 
 	if (input.billingSetupToken) {
 		const billingPath = projectBillingPath(input.projectId);

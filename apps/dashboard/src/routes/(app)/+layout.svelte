@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { FeatureFlagKey } from 'stack-shared/feature-flags';
-	import { tick, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import type { IconComponent } from '#lib';
 	import { authClient } from '#lib/auth-client.js';
@@ -420,10 +420,6 @@
 				openCommandPalette();
 			}
 		}
-		if (confirmController.open && e.key === 'Escape') {
-			e.preventDefault();
-			decideConfirm(false);
-		}
 		if (commandOpen && e.key === 'Tab') {
 			e.preventDefault();
 			const ids = cmdFilters.map((f) => f.id);
@@ -442,13 +438,15 @@
 	$effect(() => {
 		if (confirmController.open) {
 			confirmTyped = '';
-			tick().then(() => {
-				(
-					document.getElementById('confirm-name-input') ?? document.getElementById('confirm-ok-btn')
-				)?.focus();
-			});
 		}
 	});
+
+	function focusConfirm(e: Event) {
+		e.preventDefault();
+		(
+			document.getElementById('confirm-name-input') ?? document.getElementById('confirm-ok-btn')
+		)?.focus();
+	}
 
 	function decideConfirm(ok: boolean) {
 		if (ok && !canConfirm) {
@@ -749,63 +747,50 @@
 	announcementsEnabled={data.announcementsEnabled}
 />
 
-{#if confirmController.open}
-	<!-- z above bits-ui dialogs (z-50) so a confirm opened from another dialog sits on top -->
-	<div class="fixed inset-0 z-[100] flex items-center justify-center p-4">
-		<button
-			type="button"
-			aria-label="Cancel"
-			class="absolute inset-0 bg-black/50"
-			onclick={() => decideConfirm(false)}
-		></button>
-		<div
-			role="dialog"
-			aria-modal="true"
-			aria-labelledby="confirm-title"
-			aria-describedby="confirm-desc"
-			class="relative z-10 w-full max-w-md border border-border bg-background p-4 text-sm text-foreground ring-1 ring-foreground/10"
-		>
-			<h2 id="confirm-title" class="text-base font-semibold text-foreground">
-				{confirmRequest?.title}
-			</h2>
-			<p id="confirm-desc" class="mt-1 text-sm text-muted-foreground">
-				{confirmRequest?.description}
-			</p>
-			{#if confirmNeedsWord}
-				<div class="mt-4 space-y-1.5">
-					<label for="confirm-name-input" class="block text-xs text-muted-foreground">
-						Type <span class="font-mono text-foreground">{confirmRequest?.confirmWord}</span> to
-						confirm
-					</label>
-					<Input
-						id="confirm-name-input"
-						bind:value={confirmTyped}
-						autocomplete="off"
-						autocapitalize="off"
-						spellcheck={false}
-						onkeydown={(e) => {
-							if (e.key === 'Enter') {
-								decideConfirm(true);
-							}
-						}}
-					/>
-				</div>
-			{/if}
-			<div class="mt-5 flex justify-end gap-2">
-				<Button variant="outline" size="sm" onclick={() => decideConfirm(false)}>Cancel</Button>
-				<Button
-					id="confirm-ok-btn"
-					variant="destructive"
-					size="sm"
-					disabled={!canConfirm}
-					onclick={() => decideConfirm(true)}
-				>
-					{confirmRequest?.confirmLabel ?? 'Delete'}
-				</Button>
+<Dialog.Root open={confirmController.open} onOpenChange={() => decideConfirm(false)}>
+	<Dialog.Content
+		class="gap-0 border-border bg-background sm:max-w-md"
+		showCloseButton={false}
+		onOpenAutoFocus={focusConfirm}
+	>
+		<Dialog.Header>
+			<Dialog.Title>{confirmRequest?.title}</Dialog.Title>
+			<Dialog.Description>{confirmRequest?.description}</Dialog.Description>
+		</Dialog.Header>
+		{#if confirmNeedsWord}
+			<div class="mt-4 space-y-1.5">
+				<label for="confirm-name-input" class="block text-xs text-muted-foreground">
+					Type <span class="font-mono text-foreground">{confirmRequest?.confirmWord}</span> to
+					confirm
+				</label>
+				<Input
+					id="confirm-name-input"
+					bind:value={confirmTyped}
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck={false}
+					onkeydown={(e) => {
+						if (e.key === 'Enter') {
+							decideConfirm(true);
+						}
+					}}
+				/>
 			</div>
+		{/if}
+		<div class="mt-5 flex justify-end gap-2">
+			<Button variant="outline" size="sm" onclick={() => decideConfirm(false)}>Cancel</Button>
+			<Button
+				id="confirm-ok-btn"
+				variant="destructive"
+				size="sm"
+				disabled={!canConfirm}
+				onclick={() => decideConfirm(true)}
+			>
+				{confirmRequest?.confirmLabel ?? 'Delete'}
+			</Button>
 		</div>
-	</div>
-{/if}
+	</Dialog.Content>
+</Dialog.Root>
 
 {#if currentAnnouncement}
 	<Dialog.Root bind:open={announcementsOpen}>

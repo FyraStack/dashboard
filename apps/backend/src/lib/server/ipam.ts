@@ -200,11 +200,7 @@ function vmPrefixLengthFor(family: IpFamily, ipv6UseTransitAddress: boolean) {
 	return ipv6UseTransitAddress ? v6Bits : vmIpv6PrefixLength;
 }
 
-function normalizeGatewayAddress(
-	family: IpFamily,
-	range: AddressRange,
-	rawGatewayAddress: string | null | undefined
-) {
+function normalizeGatewayAddress(family: IpFamily, rawGatewayAddress: string | null | undefined) {
 	if (family !== 'ipv4') {
 		return null;
 	}
@@ -213,11 +209,7 @@ function normalizeGatewayAddress(
 	if (!gatewayAddress) {
 		throw new Invalid('Gateway address is required for IPv4 prefixes');
 	}
-	const gatewayValue = parseAddress('ipv4', gatewayAddress);
-	if (gatewayValue < range.start || gatewayValue > range.end) {
-		throw new Invalid('Gateway address must be inside the prefix');
-	}
-	return formatAddress('ipv4', gatewayValue);
+	return formatAddress('ipv4', parseAddress('ipv4', gatewayAddress));
 }
 
 function normalizeWhitelist(
@@ -279,7 +271,7 @@ export function normalizeIpamPrefixInput(
 	}
 
 	const range = parseCidr(normalized.cidr);
-	const gatewayAddress = normalizeGatewayAddress(normalized.family, range, input.gatewayAddress);
+	const gatewayAddress = normalizeGatewayAddress(normalized.family, input.gatewayAddress);
 	const whitelist = normalizeWhitelist(
 		normalized.family,
 		range,
